@@ -90,71 +90,41 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,400&family=DM+Sans:wght@300;400;500;700&family=Cormorant+Garamond:ital,wght@0,400;1,400&display=swap" rel="stylesheet"/>
 
-<!-- Supabase -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<!-- Razorpay -->
-<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
 
 <script>
-// ── SUPABASE CONFIG ──────────────────────────────────────────
-const SUPABASE_URL = 'https://crvimiehvetdfqdhrnwd.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNydmltaWVodmV0ZGZxZGhybndkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUwNjQ4ODUsImV4cCI6MjA5MDY0MDg4NX0.50tIoUIc8KyRO8bF5M6QjnAmLLSd84D0DsFt_jj-nPA';
-let _supabaseClient = null;
-function getSupabase() {
-  if (!_supabaseClient) {
-    _supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'hh_session' }
-    });
-  }
-  return _supabaseClient;
-}
+// ── FIREBASE (replaces Supabase) ─────────────────────────────
+// Paste your Firebase web config here (Firebase console → Project settings → Your apps → Web).
+const firebaseConfig = {
+  apiKey: 'AIzaSyDLwdN18yiH1aKbhxbmQA1piU4L2Dms0Sg',
+  authDomain: 'happiheal-app.firebaseapp.com',
+  projectId: 'happiheal-app',
+  storageBucket: 'happiheal-app.firebasestorage.app',
+  messagingSenderId: '985529292445',
+  appId: '1:985529292445:web:f9d5bb74152b51a8a4a674'
+};
+firebase.initializeApp(firebaseConfig);
+const fbAuth = firebase.auth();
+fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});   // stay signed in on this phone until Sign out
+const fbDb = firebase.firestore();
+const hhCall = (name) => firebase.app().functions('asia-south1').httpsCallable(name);
 
-let currentUser = null;
-let currentPlan = 'free';
+// Google Play Billing is used when the app runs as the Play Store app (TWA).
+// On the website (normal browser) Razorpay is used instead.
+const HH_IN_PLAY = ('getDigitalGoodsService' in window);
+const HH_SKUS = { quarterly: 'hh_quarterly', annual: 'hh_annual', ebook: 'hh_ebook' };
+const SYNC_KEYS = ['logs', 'ob_answers', 'ob_multi11', 'ob_done', 'hair_type', 'routine_today', 'routine_date', 'water_today'];
+const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
+let _planUnsub = null;
+window._trialStartISO = null;
+window._ebookOwned = false;
 
-// ── AFFILIATE CAPTURE (non-blocking, additive only) ─────────────
-// Captures ?ref=CODE from the URL, validates it's a real active
-// affiliate, and remembers it for 30 days so it survives the user
-// browsing before they actually pay. Never throws — any failure
-// here is silently ignored so it can't affect the rest of the app.
-const HH_AFFILIATE_KEY = 'hh_affiliate_code';
-const HH_AFFILIATE_DAYS = 30;
-
-function hhSaveAffiliateCode(code) {
-  try { localStorage.setItem(HH_AFFILIATE_KEY, JSON.stringify({ code, savedAt: Date.now() })); } catch(e){}
-}
-
-function getAffiliateCode() {
-  try {
-    const raw = localStorage.getItem(HH_AFFILIATE_KEY);
-    if (!raw) return null;
-    const { code, savedAt } = JSON.parse(raw);
-    const ageDays = (Date.now() - savedAt) / (1000 * 60 * 60 * 24);
-    if (ageDays > HH_AFFILIATE_DAYS) { localStorage.removeItem(HH_AFFILIATE_KEY); return null; }
-    return code || null;
-  } catch(e) { return null; }
-}
-
-async function hhCaptureAffiliateFromURL() {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const refCode = params.get('ref');
-    if (!refCode) return;
-    const { data, error } = await getSupabase()
-      .from('affiliates')
-      .select('code')
-      .eq('code', refCode)
-      .eq('status', 'active')
-      .maybeSingle();
-    if (!error && data) hhSaveAffiliateCode(data.code);
-  } catch(e){}
-}
-hhCaptureAffiliateFromURL();
-
-const RAZORPAY_KEY = 'rzp_live_syDaDTT7GRyiYL';
 const WHATSAPP_COMMUNITY_LINK = 'https://chat.whatsapp.com/GNX9s5cTami7krvOT6GQk3';
 
-// New pricing: Quarterly & Annual only
+// Display prices (website). In the Play app, Google Play shows the final price at checkout.
 const PLAN_PRICES = {
   quarterly_inr: { amount: 99900,  label: 'Quarterly — ₹999 / 3 months', currency: 'INR' },
   annual_inr:    { amount: 349900, label: 'Annual — ₹3,499 / year',       currency: 'INR' },
@@ -162,8 +132,8 @@ const PLAN_PRICES = {
   annual_usd:    { amount: 7900,   label: 'Annual — $79 / year',           currency: 'USD' },
 };
 
-const EBOOK_VIEW_LINK     = 'https://drive.google.com/file/d/1lDlryQ6vrxQyCITjYuTat3a3M7T91pX6/preview';
-const EBOOK_DOWNLOAD_LINK = 'https://drive.google.com/file/d/1lDlryQ6vrxQyCITjYuTat3a3M7T91pX6/view?usp=drivesdk';
+let currentUser = null;
+let currentPlan = 'free';
 
 // Detect if user is outside India
 function isInternational() {
@@ -173,234 +143,217 @@ function isInternational() {
   } catch(e) { return false; }
 }
 
+function hhWrapUser(u) { return u ? { id: u.uid, email: u.email, user_metadata: { full_name: u.displayName || '' } } : null; }
+function hhAuthError(e) {
+  const c = (e && e.code) || '';
+  if (c === 'auth/email-already-in-use') return 'Email already registered — please Sign In';
+  if (c === 'auth/invalid-email') return 'Please enter a valid email address';
+  if (c === 'auth/weak-password') return 'Password must be at least 6 characters';
+  if (c === 'auth/network-request-failed') return 'Network problem. Check your connection and try again';
+  if (c === 'auth/too-many-requests') return 'Too many attempts. Please wait a moment and try again';
+  if (c === 'auth/invalid-credential' || c === 'auth/wrong-password' || c === 'auth/user-not-found') return 'Incorrect email or password';
+  return 'Something went wrong. Please try again';
+}
+
 async function signUp(email, password, name) {
-  const { data, error } = await getSupabase().auth.signUp({ email, password, options: { data: { full_name: name } } });
-  if (error) return { error: error.message };
-  if (data.user) {
+  try {
+    const cred = await fbAuth.createUserWithEmailAndPassword(email, password);
+    await cred.user.updateProfile({ displayName: name });
+    await fbDb.collection('users').doc(cred.user.uid).set({ email, fullName: name, trialStart: firebase.firestore.FieldValue.serverTimestamp() });
     localStorage.setItem('hh_user_email', email);
     localStorage.setItem('hh_user_name', name);
-    localStorage.setItem('hh_user_plan', 'free');
-    currentUser = data.user; currentPlan = 'free';
-    try { await getSupabase().from('profiles').upsert({ id: data.user.id, email, full_name: name, plan: 'free', created_at: new Date().toISOString() }); } catch(e){}
-  }
-  return { data };
+    currentUser = hhWrapUser(cred.user); currentUser.user_metadata.full_name = name;
+    return { data: { user: currentUser } };
+  } catch (e) { return { error: hhAuthError(e) }; }
 }
 
 async function signIn(email, password) {
-  const { data, error } = await getSupabase().auth.signInWithPassword({ email, password });
-  if (error) return { error: error.message };
-  localStorage.setItem('hh_user_email', email);
-  currentUser = data.user;
-  await loadUserPlan(data.user);
-  return { data };
+  try {
+    const cred = await fbAuth.signInWithEmailAndPassword(email, password);
+    localStorage.setItem('hh_user_email', email);
+    currentUser = hhWrapUser(cred.user);
+    return { data: { user: currentUser } };
+  } catch (e) { return { error: hhAuthError(e) }; }
 }
 
 async function signOut() {
-  await getSupabase().auth.signOut();
-  currentUser = null; currentPlan = 'free';
+  try { await fbAuth.signOut(); } catch(e){}
+  if (_planUnsub) { _planUnsub(); _planUnsub = null; }
+  currentUser = null; currentPlan = 'free'; window._ebookOwned = false; window._trialStartISO = null;
   localStorage.removeItem('hh_user_email');
   localStorage.removeItem('hh_user_plan');
+  localStorage.removeItem('hh_plan_expiry');
   showToast('Signed out 👋');
-  renderProfile();
+  renderProfile(); renderHome(); renderLearn();
 }
 
+// The plan lives on the server and is written only by Cloud Functions. The browser just listens.
 async function loadUserPlan(user) {
   currentUser = user;
-  const savedPlan = localStorage.getItem('hh_user_plan');
-  if (savedPlan && savedPlan !== 'free') currentPlan = savedPlan;
-  try {
-    const { data } = await getSupabase().from('profiles').select('plan, plan_expiry, trial_expiry').eq('id', user.id).single();
-    if (data) {
-      let activePlan = data.plan || 'free';
-      if (data.plan_expiry && (activePlan === 'basic' || activePlan === 'premium' || activePlan === 'quarterly')) {
-        if (new Date(data.plan_expiry) < new Date()) {
-          activePlan = 'free';
-          try { await getSupabase().from('profiles').update({ plan: 'free', plan_expiry: null }).eq('id', user.id); } catch(e){}
-        } else {
-          localStorage.setItem('hh_plan_expiry', data.plan_expiry);
-        }
+  const cached = localStorage.getItem('hh_user_plan');
+  if (cached && cached !== 'free') currentPlan = cached;   // display cache only; files are protected server-side
+  if (_planUnsub) { _planUnsub(); _planUnsub = null; }
+  _planUnsub = fbDb.collection('users').doc(user.id).onSnapshot(snap => {
+    const d = snap.data(); if (!d) return;
+    let plan = d.plan || 'free';
+    const exp = d.planExpiry && d.planExpiry.toDate ? d.planExpiry.toDate() : null;
+    if (exp && exp < new Date()) plan = 'free';
+    if (exp) localStorage.setItem('hh_plan_expiry', exp.toISOString());
+    window._ebookOwned = d.ebook === true;
+    window._trialStartISO = d.trialStart && d.trialStart.toDate ? d.trialStart.toDate().toISOString() : null;
+    currentPlan = plan;
+    localStorage.setItem('hh_user_plan', plan);
+    if (state.currentScreen === 'home')    renderHome();
+    if (state.currentScreen === 'profile') renderProfile();
+    if (state.currentScreen === 'learn')   renderLearn();
+  }, err => console.warn('[HappiHeal] plan listener', err));
+  restoreProgress();
+  if (HH_IN_PLAY) hhSyncPlayPurchases();
+}
+
+let authRestoreComplete = false;
+function initAuth() {
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e){}
+  return new Promise(resolve => {
+    let first = true;
+    fbAuth.onAuthStateChanged(async u => {
+      if (u) { await loadUserPlan(hhWrapUser(u)); }
+      else {
+        currentUser = null; currentPlan = 'free';
+        if (_planUnsub) { _planUnsub(); _planUnsub = null; }
       }
-      // Account-level trial extension (e.g. affiliates given 30 days of
-      // free-tier access instead of the standard 3). Only relevant while
-      // still on the free plan — paid plans already bypass trial gating.
-      if (data.trial_expiry && new Date(data.trial_expiry) > new Date()) {
-        localStorage.setItem('hh_trial_expiry', data.trial_expiry);
-      } else {
-        localStorage.removeItem('hh_trial_expiry');
-      }
-      currentPlan = activePlan;
-      localStorage.setItem('hh_user_plan', activePlan);
+      authRestoreComplete = true;
       if (state.currentScreen === 'home')    renderHome();
       if (state.currentScreen === 'profile') renderProfile();
-      if (state.currentScreen === 'learn')   renderLearn();
-    }
-  } catch(e){}
-  restoreProgressFromSupabase();
-}
-
-// True only once we've actually confirmed there's no session — as opposed
-// to "we haven't finished checking yet" or "the check failed". Render code
-// can check this before showing a logged-out state, so a slow/failed
-// network check on refresh never gets mistaken for a real sign-out.
-let authRestoreComplete = false;
-
-async function tryGetSession() {
-  // getSession()/refreshSession() can fail on a flaky mobile connection.
-  // Retry once after a short delay before giving up, and log real errors
-  // instead of swallowing them — silent catches are exactly why this bug
-  // was invisible.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const { data: { session }, error } = await getSupabase().auth.getSession();
-      if (error) throw error;
-      return session;
-    } catch (e) {
-      console.warn('[HappiHeal] getSession failed (attempt ' + (attempt + 1) + ')', e);
-      if (attempt === 0) await new Promise(r => setTimeout(r, 800));
-    }
-  }
-  return null;
-}
-
-async function tryRefreshSession() {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const { data, error } = await getSupabase().auth.refreshSession();
-      if (error) throw error;
-      return data?.session || null;
-    } catch (e) {
-      console.warn('[HappiHeal] refreshSession failed (attempt ' + (attempt + 1) + ')', e);
-      if (attempt === 0) await new Promise(r => setTimeout(r, 800));
-    }
-  }
-  return null;
-}
-
-async function initAuth() {
-  // Ask the browser not to evict this app's local storage (session, plan
-  // cache, etc.) under storage pressure. Supported on Chrome/Android;
-  // silently ignored on browsers that don't support it (e.g. older Safari).
-  try {
-    if (navigator.storage && navigator.storage.persist) {
-      await navigator.storage.persist();
-    }
-  } catch(e){}
-
-  const hasKnownAccount = !!localStorage.getItem('hh_user_email');
-
-  let session = await tryGetSession();
-  if (!session?.user && hasKnownAccount) {
-    // No active session found, but this device has signed in before —
-    // attempt session recovery (with retry) before falling back to the
-    // login screen. Handles the case where the access token expired but
-    // a valid refresh token still exists in storage, and the case where
-    // the initial check simply failed due to a network blip.
-    session = await tryRefreshSession();
-  }
-
-  if (session?.user) {
-    await loadUserPlan(session.user);
-  } else if (hasKnownAccount) {
-    // We genuinely could not restore a session after retrying. Log it so
-    // it's diagnosable, but don't wipe the locally cached plan/email —
-    // leave that to an explicit Sign Out.
-    console.warn('[HappiHeal] Could not restore session for a known account after refresh.');
-  }
-
-  authRestoreComplete = true;
-  if (state.currentScreen === 'home')    renderHome();
-  if (state.currentScreen === 'profile') renderProfile();
-
-  getSupabase().auth.onAuthStateChange((event, session) => {
-    if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') && session?.user && session.user.id !== currentUser?.id) {
-      loadUserPlan(session.user);
-    } else if (event === 'SIGNED_OUT') {
-      currentUser = null; currentPlan = 'free';
-    }
-  });
-}
-
-function payWithRazorpay(planKey, planLabel, currency, isAnnual) {
-  if (!currentUser) { showAuthModal('signin'); return; }
-  const price = PLAN_PRICES[planKey];
-  if (!price) return;
-  const rzp = new Razorpay({
-    key: RAZORPAY_KEY,
-    amount: price.amount,
-    currency: price.currency,
-    name: 'HappiHeal',
-    description: price.label,
-    prefill: { email: currentUser.email, name: currentUser.user_metadata?.full_name || '' },
-    theme: { color: '#258a42' },
-    handler: async function(response) {
-      const expiry = new Date();
-      expiry.setDate(expiry.getDate() + (isAnnual ? 365 : 90));
-      const planName = isAnnual ? 'premium' : 'quarterly';
-      try {
-        await getSupabase().from('profiles').update({
-          plan: planName, plan_expiry: expiry.toISOString(),
-          razorpay_payment_id: response.razorpay_payment_id
-        }).eq('id', currentUser.id);
-      } catch(e){}
-      currentPlan = planName;
-      localStorage.setItem('hh_user_plan', planName);
-      localStorage.setItem('hh_plan_expiry', expiry.toISOString());
-      showToast(isAnnual ? 'Annual plan activated! All 8 modules unlocked 🌿' : 'Quarterly plan activated! Modules 1–3 unlocked 🌿');
-      recordAffiliateCommission(planName, price.amount / 100, price.currency);
-      goTo('home'); renderHome(); renderProfile();
-    }
-  });
-  rzp.open();
-}
-
-// ── AFFILIATE COMMISSION RECORDING (additive only, never blocks checkout) ──
-// Runs after a Quarterly/Annual plan payment succeeds. Records a commission
-// only if: (a) the buyer arrived via a valid, active affiliate code, and
-// (b) this is the very first time we're recording a referral for this
-// customer (one-time, first-payment-only commission). Wrapped so any
-// failure here is silent and never affects the purchase that already succeeded.
-//
-// Commission is calculated on the NET-OF-GST taxable value for INR sales
-// (GST is not revenue you keep, so it's excluded from the commission base —
-// this matches standard affiliate industry practice). USD sales are treated
-// as export of service (typically zero-rated for GST), so the full sale
-// amount is used as-is for those.
-async function recordAffiliateCommission(planType, saleAmount, currency) {
-  try {
-    const code = getAffiliateCode();
-    if (!code || !currentUser) return;
-
-    const { data: affiliate, error: affErr } = await getSupabase()
-      .from('affiliates')
-      .select('id, commission_rate')
-      .eq('code', code)
-      .eq('status', 'active')
-      .maybeSingle();
-    if (affErr || !affiliate) return;
-
-    const { data: existing, error: exErr } = await getSupabase()
-      .from('affiliate_referrals')
-      .select('id')
-      .eq('customer_email', currentUser.email)
-      .maybeSingle();
-    if (exErr || existing) return; // already credited before — renewals/repeat buys don't earn commission
-
-    const isINR = (currency || 'INR').toUpperCase() === 'INR';
-    // Net-of-GST taxable value for INR (GST rate 18%); USD sales use gross amount.
-    const commissionBase = isINR ? (saleAmount / 1.18) : saleAmount;
-    const commissionAmount = Math.round((commissionBase * affiliate.commission_rate) / 100 * 100) / 100;
-
-    await getSupabase().from('affiliate_referrals').insert({
-      affiliate_id: affiliate.id,
-      affiliate_code: code,
-      customer_email: currentUser.email,
-      plan_type: planType,
-      sale_amount: saleAmount,
-      sale_currency: isINR ? 'INR' : 'USD',
-      commission_amount: commissionAmount,
-      status: 'pending'
+      if (first) { first = false; resolve(); }
     });
-  } catch(e) { /* never let affiliate tracking disrupt the app */ }
+  });
+}
+
+// ── PROGRESS BACKUP (Firestore: users/{uid}/progress/{key}) ──
+const _syncTimers = {};
+function syncProgress(key, value) {
+  if (!currentUser || !SYNC_KEYS.includes(key)) return;
+  clearTimeout(_syncTimers[key]);
+  _syncTimers[key] = setTimeout(() => {
+    fbDb.collection('users').doc(currentUser.id).collection('progress').doc(key)
+      .set({ value: JSON.stringify(value), updatedAt: firebase.firestore.FieldValue.serverTimestamp() }).catch(()=>{});
+  }, 1200);
+}
+async function restoreProgress() {
+  if (!currentUser) return;
+  try {
+    const snap = await fbDb.collection('users').doc(currentUser.id).collection('progress').get();
+    const remote = {};
+    snap.forEach(d => { remote[d.id] = d.data().value; });
+    Object.keys(remote).forEach(k => {
+      if (localStorage.getItem('hh_' + k) === null) { try { localStorage.setItem('hh_' + k, remote[k]); } catch(e){} }
+    });
+    SYNC_KEYS.forEach(k => { if (remote[k] === undefined && localStorage.getItem('hh_' + k) !== null) syncProgress(k, load(k, null)); });
+    if (state.currentScreen === 'journey') renderJourney();
+    if (state.currentScreen === 'routine') renderRoutineContent();
+    if (state.currentScreen === 'home') renderHome();
+  } catch(e) {}
+}
+async function hhClearRemoteProgress() {
+  if (!currentUser) return;
+  try {
+    const col = fbDb.collection('users').doc(currentUser.id).collection('progress');
+    const snap = await col.get(); const b = fbDb.batch();
+    snap.forEach(d => b.delete(d.ref)); await b.commit();
+  } catch(e) {}
+}
+
+// ── PURCHASES ──
+async function hhAfterPurchase(kind) {
+  showToast('Payment received. Activating…');
+  const target = kind === 'annual' ? 'premium' : 'quarterly';
+  for (let i = 0; i < 20; i++) {
+    await sleepMs(2000);
+    const done = kind === 'ebook' ? window._ebookOwned : (currentPlan === target || currentPlan === 'premium');
+    if (done) { showToast('Unlocked 🌿'); goTo('home'); renderHome(); renderProfile(); renderLearn(); return; }
+  }
+  showToast('Payment received. It will activate shortly — please reopen the app in a minute.');
+}
+
+async function hhPlayPurchase(kind) {
+  try {
+    await window.getDigitalGoodsService('https://play.google.com/billing');
+    const req = new PaymentRequest([{ supportedMethods: 'https://play.google.com/billing', data: { sku: HH_SKUS[kind] } }]);
+    const res = await req.show();
+    const purchaseToken = res.details.purchaseToken;
+    await res.complete('success');
+    await hhCall('verifyPlayPurchase')({ kind, purchaseToken });
+    hhAfterPurchase(kind);
+  } catch (e) {
+    if (!(e && (e.name === 'AbortError' || e.name === 'NotAllowedError'))) showToast('Purchase did not complete. Please try again.');
+  }
+}
+
+let _playSynced = false;
+async function hhSyncPlayPurchases() {
+  if (_playSynced) return; _playSynced = true;
+  try {
+    const svc = await window.getDigitalGoodsService('https://play.google.com/billing');
+    const list = await svc.listPurchases();
+    for (const p of list) {
+      const kind = Object.keys(HH_SKUS).find(k => HH_SKUS[k] === p.itemId);
+      if (kind) await hhCall('verifyPlayPurchase')({ kind, purchaseToken: p.purchaseToken });
+    }
+  } catch (e) {}
+}
+
+function hhLoadRazorpay() {
+  return new Promise((resolve, reject) => {
+    if (window.Razorpay) return resolve();
+    const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.onload = resolve; s.onerror = reject; document.head.appendChild(s);
+  });
+}
+async function hhWebPurchase(kind) {
+  try {
+    await hhLoadRazorpay();
+    const r = await hhCall('createRazorpayCheckout')({ kind, currency: isInternational() ? 'USD' : 'INR' });
+    const d = r.data;
+    const opts = {
+      key: d.key, name: 'HappiHeal', description: d.label,
+      prefill: { email: currentUser.email, name: currentUser.user_metadata?.full_name || '' },
+      theme: { color: '#258a42' }, handler: () => hhAfterPurchase(kind)
+    };
+    if (d.subscription_id) opts.subscription_id = d.subscription_id; else opts.order_id = d.order_id;
+    new Razorpay(opts).open();
+  } catch (e) { showToast((e && e.message) || 'Could not start payment. Try again.'); }
+}
+
+function hhBuy(kind) {
+  if (!currentUser) { showAuthModal('signin'); return; }
+  return HH_IN_PLAY ? hhPlayPurchase(kind) : hhWebPurchase(kind);
+}
+
+// ── FILES (modules + ebook): link is issued by the server only if the plan allows it ──
+async function hhOpenFile(which) {
+  if (which !== 0 && !currentUser) { showAuthModal('signin'); return; }
+  showToast('Opening…');
+  try {
+    const r = await hhCall('getFileUrl')({ file: which });
+    const w = window.open(r.data.url, '_blank');
+    if (!w) location.href = r.data.url;
+  } catch (e) {
+    showToast(e && e.code === 'functions/permission-denied' ? 'This is locked — please upgrade to open it.' : 'Could not load. Try again.');
+  }
+}
+
+// ── ACCOUNT DELETION (Google Play requirement) ──
+async function hhDeleteAccount() {
+  if (!currentUser) { showToast('Please sign in first'); return; }
+  if (!confirm('Permanently delete your account and all your saved data? This cannot be undone.\n\nIf you subscribed through Google Play, also cancel it in Play Store → Subscriptions.')) return;
+  try { await hhCall('deleteMyAccount')({}); }
+  catch (e) { showToast('Could not delete. Please email contact.happiloot@gmail.com'); return; }
+  try { await fbAuth.signOut(); } catch(e){}
+  Object.keys(localStorage).filter(k => k.startsWith('hh_')).forEach(k => localStorage.removeItem(k));
+  currentUser = null; currentPlan = 'free';
+  showToast('Your account has been deleted');
+  goTo('home'); renderHome();
 }
 
 /* ── ONBOARDING ── */
@@ -419,7 +372,7 @@ window.showOnboarding = function() {
 
 // Onboarding state
 const OB = { step: 0, answers: {}, multi11: [] };
-const OB_TOTAL = 14;
+const OB_TOTAL = 13;
 
 /* ── Shared maps for the Recovery Profile (used by home card, the onboarding flow, and the editable profile sheet) ── */
 const TYPE_MAP = {
@@ -490,7 +443,6 @@ function obFinish() {
   save('ob_done', true);
   save('ob_answers', OB.answers);
   save('ob_multi11', OB.multi11);
-  save('ob_refcode', (document.getElementById('ob-refcode') || {}).value || '');
   if (!load('install_date', null)) save('install_date', new Date().toISOString());
   // Hide onboarding
   const ob = document.getElementById('screen-onboarding');
@@ -1278,6 +1230,33 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
 .ob-r-note { font-size:11px;color:#639922;margin-top:2px; }
 .ob-r-pills { display:flex;flex-wrap:wrap;gap:6px;margin-top:5px; }
 .ob-r-pill { font-size:11px;background:#EAF3DE;color:#27500A;border-radius:20px;padding:3px 10px; }
+
+/* ===== HOME REDESIGN (HealthifyMe-style) ===== */
+#screen-home .home-hero{background:#fff;padding:18px 18px 8px;border-bottom:none}
+#screen-home .home-hero::before,#screen-home .home-hero::after{display:none}
+#screen-home .hero-greeting{color:var(--text-muted);letter-spacing:1.5px;font-size:11px}
+#screen-home .hero-name{color:var(--text);font-size:24px;margin-bottom:12px}
+#screen-home .hero-affirmation{color:var(--text-mid);font-size:15px;border-bottom:none;padding:12px 14px;margin:0 0 14px;background:var(--green-mist);border-radius:var(--r-md)}
+#screen-home .streak-pill{background:var(--amber-lt);border:none;color:#a45f0a}
+.hh-week{display:flex;justify-content:space-between;margin:2px 0 14px}
+.hh-day{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);font-weight:600}
+.hh-dot{width:34px;height:34px;border-radius:50%;border:2px solid var(--border-mid);display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--text-muted)}
+.hh-day.done .hh-dot{background:var(--green-mid);border-color:var(--green-mid);color:#fff}
+.hh-day.today .hh-dot{border-color:var(--green-deep);color:var(--green-deep);font-weight:700}
+.hh-day.today.done .hh-dot{color:#fff}
+.hh-ring-card{display:flex;align-items:center;gap:18px;background:#fff;border:1px solid var(--border);border-radius:var(--r-lg);padding:16px 18px;box-shadow:var(--shadow-sm);margin-bottom:6px}
+.hh-ring{position:relative;width:92px;height:92px;flex:none}
+.hh-ring svg{transform:rotate(-90deg)}
+.hh-ring-num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--font-display);font-size:24px;font-weight:700;color:var(--green-deep);line-height:1}
+.hh-ring-num small{font-family:var(--font-body);font-size:10px;color:var(--text-muted);font-weight:500;margin-top:3px}
+.hh-ring-t{font-weight:700;font-size:15px;color:var(--text);margin-bottom:4px}
+.hh-ring-s{font-size:12px;color:var(--text-soft);line-height:1.5}
+#screen-home .home-content{padding-top:12px}
+#screen-home .quick-grid{gap:12px}
+#screen-home .quick-card{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:14px;border-radius:var(--r-lg)}
+#screen-home .qc-icon{width:40px;height:40px;border-radius:12px;background:var(--green-mist);display:flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:10px}
+#screen-home .qc-label{font-size:13px}
+#screen-home .section-label{font-size:13px;font-style:normal;font-weight:700;color:var(--text)}
 </style>
 
 </head>
@@ -1285,18 +1264,20 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
 <div id="app">
 
 <!-- ════ SPLASH ════ -->
-<div id="screen-splash" style="position:fixed;inset:0;z-index:500;background:#002e10;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer" onclick="showOnboarding()">
-  <div style="position:absolute;inset:0;overflow:hidden;pointer-events:none">
-    <div style="position:absolute;top:30%;left:50%;transform:translate(-50%,-50%);width:320px;height:320px;background:radial-gradient(circle,rgba(126,207,164,0.07) 0%,transparent 70%);border-radius:50%"></div>
-    <div style="position:absolute;bottom:10%;right:10%;width:180px;height:180px;background:radial-gradient(circle,rgba(37,138,66,0.05) 0%,transparent 70%);border-radius:50%"></div>
+<div id="screen-splash" style="position:fixed;inset:0;z-index:500;background:linear-gradient(180deg,#eaf7ee 0%,#ffffff 60%);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:56px 28px 40px;cursor:pointer" onclick="showOnboarding()">
+  <div style="text-align:center;animation:splashIn .8s ease both">
+    <div style="font-family:'Playfair Display',Georgia,serif;font-size:30px;font-weight:700;color:#1a5c2e;letter-spacing:.5px">HappiHeal</div>
+    <div style="font-size:11px;letter-spacing:2.5px;color:#8aaa96;text-transform:uppercase;margin-top:6px">Natural alopecia recovery</div>
   </div>
-  <div style="text-align:center;position:relative;animation:splashIn 0.9s ease 0.1s both">
-    <div style="font-size:10px;letter-spacing:4px;color:rgba(255,255,255,0.45);text-transform:uppercase;margin-bottom:20px">Hair Wellness · Alopecia Tracker</div>
-    <div style="font-family:'Playfair Display',Georgia,serif;font-size:54px;font-weight:700;color:#ffffff;letter-spacing:-1px;line-height:1">HappiHeal</div>
-    <div style="width:50px;height:1px;background:linear-gradient(90deg,transparent,rgba(196,232,207,0.5),transparent);margin:16px auto"></div>
-    <div style="font-family:var(--font-serif);font-size:16px;font-style:italic;color:rgba(255,255,255,0.72);line-height:1.65">Healing is not a destination.<br>It is a daily practice.</div>
+  <div style="text-align:center;animation:splashIn .9s ease .15s both">
+    <div style="width:170px;height:170px;margin:0 auto 28px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#c4e8cf,#3dab60);display:flex;align-items:center;justify-content:center;font-size:76px;box-shadow:0 14px 40px rgba(37,138,66,.28)">🌿</div>
+    <div style="font-family:'Playfair Display',Georgia,serif;font-size:26px;font-weight:700;color:#0f2a18;line-height:1.25">Healing is a<br>daily practice</div>
+    <div style="font-size:14px;color:#4a7a5e;line-height:1.6;margin-top:12px;max-width:280px">Built from 20+ years of lived experience. Personalised routines, remedies and progress tracking in one place.</div>
   </div>
-  <div style="position:absolute;bottom:48px;font-size:11px;color:rgba(255,255,255,0.4);letter-spacing:2px;text-transform:uppercase;animation:splashIn 0.8s ease 0.8s both">Tap to begin</div>
+  <div style="width:100%;max-width:340px;animation:splashIn .9s ease .3s both">
+    <div style="display:block;width:100%;padding:16px;background:linear-gradient(135deg,#258a42,#1a5c2e);color:#fff;border-radius:16px;font-size:16px;font-weight:700;text-align:center;box-shadow:0 8px 22px rgba(37,138,66,.3)">Get Started</div>
+    <div style="text-align:center;font-size:12px;color:#8aaa96;margin-top:14px">Start with a free 3-day trial</div>
+  </div>
 </div>
 
 <!-- ════ ONBOARDING ════ -->
@@ -1320,7 +1301,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S1: Age -->
   <div class="ob-screen" id="ob-s1">
     <div class="ob-body">
-      <div class="ob-label">Question 1 of 14</div>
+      <div class="ob-label">Question 1 of 13</div>
       <div class="ob-q">How old are you?</div>
       <div class="ob-sub">Helps us tailor recovery pace and hormonal context</div>
       <button class="ob-opt" onclick="obSel(this,'q1','lt18')"><span class="ob-chk">✓</span>Under 18</button>
@@ -1331,7 +1312,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q1','55plus')"><span class="ob-chk">✓</span>55 and above</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">1 / 14</div>
+      <div class="ob-count">1 / 13</div>
       <button class="ob-btn" id="ob-n1" disabled onclick="obGoTo(2)">Continue</button>
     </div>
   </div>
@@ -1339,7 +1320,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S2: Gender -->
   <div class="ob-screen" id="ob-s2">
     <div class="ob-body">
-      <div class="ob-label">Question 2 of 14</div>
+      <div class="ob-label">Question 2 of 13</div>
       <div class="ob-q">What is your gender?</div>
       <div class="ob-sub">Hormonal factors differ — this helps us personalise</div>
       <button class="ob-opt" onclick="obSel(this,'q2','female')"><span class="ob-chk">✓</span>Female</button>
@@ -1348,7 +1329,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q2','prefer-not')"><span class="ob-chk">✓</span>Prefer not to say</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">2 / 14</div>
+      <div class="ob-count">2 / 13</div>
       <button class="ob-btn" id="ob-n2" disabled onclick="obGoTo(3)">Continue</button>
     </div>
   </div>
@@ -1356,7 +1337,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S3: Alopecia type -->
   <div class="ob-screen" id="ob-s3">
     <div class="ob-body">
-      <div class="ob-label">Question 3 of 14</div>
+      <div class="ob-label">Question 3 of 13</div>
       <div class="ob-q">What type of hair loss do you have?</div>
       <div class="ob-sub">Pick the closest match — you can update this later</div>
       <button class="ob-opt" onclick="obSel(this,'q3','aa')"><span class="ob-chk">✓</span>Alopecia areata — patchy (coin-sized)</button>
@@ -1375,7 +1356,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q3','unsure')"><span class="ob-chk">✓</span>Not diagnosed / not sure yet</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">3 / 14</div>
+      <div class="ob-count">3 / 13</div>
       <button class="ob-btn" id="ob-n3" disabled onclick="obGoTo(4)">Continue</button>
     </div>
   </div>
@@ -1383,7 +1364,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S4: Duration -->
   <div class="ob-screen" id="ob-s4">
     <div class="ob-body">
-      <div class="ob-label">Question 4 of 14</div>
+      <div class="ob-label">Question 4 of 13</div>
       <div class="ob-q">How long have you been experiencing hair loss?</div>
       <button class="ob-opt" onclick="obSel(this,'q4','lt3m')"><span class="ob-chk">✓</span>Less than 3 months</button>
       <button class="ob-opt" onclick="obSel(this,'q4','3-12m')"><span class="ob-chk">✓</span>3 – 12 months</button>
@@ -1392,7 +1373,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q4','10y+')"><span class="ob-chk">✓</span>More than 10 years</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">4 / 14</div>
+      <div class="ob-count">4 / 13</div>
       <button class="ob-btn" id="ob-n4" disabled onclick="obGoTo(5)">Continue</button>
     </div>
   </div>
@@ -1400,7 +1381,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S5: Affected area -->
   <div class="ob-screen" id="ob-s5">
     <div class="ob-body">
-      <div class="ob-label">Question 5 of 14</div>
+      <div class="ob-label">Question 5 of 13</div>
       <div class="ob-q">How much of your scalp is currently affected?</div>
       <button class="ob-opt" onclick="obSel(this,'q5','s1')"><span class="ob-chk">✓</span>Less than 25% — a few small patches</button>
       <button class="ob-opt" onclick="obSel(this,'q5','s2')"><span class="ob-chk">✓</span>25 – 50% — several patches</button>
@@ -1409,7 +1390,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q5','sna')"><span class="ob-chk">✓</span>Not applicable (beard / body hair only)</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">5 / 14</div>
+      <div class="ob-count">5 / 13</div>
       <button class="ob-btn" id="ob-n5" disabled onclick="obGoTo(6)">Continue</button>
     </div>
   </div>
@@ -1417,7 +1398,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S6: Regrowth -->
   <div class="ob-screen" id="ob-s6">
     <div class="ob-body">
-      <div class="ob-label">Question 6 of 14</div>
+      <div class="ob-label">Question 6 of 13</div>
       <div class="ob-q">Have you experienced any regrowth at any point?</div>
       <button class="ob-opt" onclick="obSel(this,'q6','rfull')"><span class="ob-chk">✓</span>Yes — full regrowth, then relapsed</button>
       <button class="ob-opt" onclick="obSel(this,'q6','rpart')"><span class="ob-chk">✓</span>Yes — partial regrowth, still going</button>
@@ -1425,7 +1406,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q6','rno')"><span class="ob-chk">✓</span>No regrowth yet</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">6 / 14</div>
+      <div class="ob-count">6 / 13</div>
       <button class="ob-btn" id="ob-n6" disabled onclick="obGoTo(7)">Continue</button>
     </div>
   </div>
@@ -1433,7 +1414,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S7: Natural remedies -->
   <div class="ob-screen" id="ob-s7">
     <div class="ob-body">
-      <div class="ob-label">Question 7 of 14</div>
+      <div class="ob-label">Question 7 of 13</div>
       <div class="ob-q">Have you tried natural remedies for your hair loss?</div>
       <button class="ob-opt" onclick="obSel(this,'q7','nr-yes')"><span class="ob-chk">✓</span>Yes — consistently, for months or longer</button>
       <button class="ob-opt" onclick="obSel(this,'q7','nr-brief')"><span class="ob-chk">✓</span>Yes — briefly, then gave up</button>
@@ -1441,7 +1422,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q7','nr-no')"><span class="ob-chk">✓</span>No, haven't tried yet</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">7 / 14</div>
+      <div class="ob-count">7 / 13</div>
       <button class="ob-btn" id="ob-n7" disabled onclick="obGoTo(8)">Continue</button>
     </div>
   </div>
@@ -1449,7 +1430,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S8: Stress -->
   <div class="ob-screen" id="ob-s8">
     <div class="ob-body">
-      <div class="ob-label">Question 8 of 14</div>
+      <div class="ob-label">Question 8 of 13</div>
       <div class="ob-q">How are your stress levels most days?</div>
       <button class="ob-opt" onclick="obSel(this,'q8','st-low')"><span class="ob-chk">✓</span>Low — calm and generally settled</button>
       <button class="ob-opt" onclick="obSel(this,'q8','st-mod')"><span class="ob-chk">✓</span>Moderate — some ongoing stress</button>
@@ -1457,7 +1438,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q8','st-var')"><span class="ob-chk">✓</span>Varies a lot from day to day</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">8 / 14</div>
+      <div class="ob-count">8 / 13</div>
       <button class="ob-btn" id="ob-n8" disabled onclick="obGoTo(9)">Continue</button>
     </div>
   </div>
@@ -1465,7 +1446,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S9: Sleep -->
   <div class="ob-screen" id="ob-s9">
     <div class="ob-body">
-      <div class="ob-label">Question 9 of 14</div>
+      <div class="ob-label">Question 9 of 13</div>
       <div class="ob-q">How is your sleep quality on most nights?</div>
       <button class="ob-opt" onclick="obSel(this,'q9','sl-good')"><span class="ob-chk">✓</span>Good — 7+ hours, wake refreshed</button>
       <button class="ob-opt" onclick="obSel(this,'q9','sl-ok')"><span class="ob-chk">✓</span>Ok — enough hours but not restful</button>
@@ -1473,7 +1454,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q9','sl-dis')"><span class="ob-chk">✓</span>Very disrupted / insomnia</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">9 / 14</div>
+      <div class="ob-count">9 / 13</div>
       <button class="ob-btn" id="ob-n9" disabled onclick="obGoTo(10)">Continue</button>
     </div>
   </div>
@@ -1481,7 +1462,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S10: Diet -->
   <div class="ob-screen" id="ob-s10">
     <div class="ob-body">
-      <div class="ob-label">Question 10 of 14</div>
+      <div class="ob-label">Question 10 of 13</div>
       <div class="ob-q">How would you describe your current diet?</div>
       <button class="ob-opt" onclick="obSel(this,'q10','d-anti')"><span class="ob-chk">✓</span>Anti-inflammatory — whole foods focus</button>
       <button class="ob-opt" onclick="obSel(this,'q10','d-bal')"><span class="ob-chk">✓</span>Balanced but not very strict</button>
@@ -1490,7 +1471,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q10','d-uns')"><span class="ob-chk">✓</span>Not sure what anti-inflammatory means</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">10 / 14</div>
+      <div class="ob-count">10 / 13</div>
       <button class="ob-btn" id="ob-n10" disabled onclick="obGoTo(11)">Continue</button>
     </div>
   </div>
@@ -1498,7 +1479,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S11: Health conditions (multi-select) -->
   <div class="ob-screen" id="ob-s11">
     <div class="ob-body">
-      <div class="ob-label">Question 11 of 14</div>
+      <div class="ob-label">Question 11 of 13</div>
       <div class="ob-q">Any known health conditions alongside your hair loss?</div>
       <div class="ob-hint">Select all that apply</div>
       <button class="ob-opt ob-multi" onclick="obMSel(this,'gut')"><span class="ob-chk">✓</span>Gut issues (IBS, leaky gut, bloating)</button>
@@ -1510,7 +1491,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt ob-multi" onclick="obMSel(this,'unsure')"><span class="ob-chk">✓</span>Not sure</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">11 / 14</div>
+      <div class="ob-count">11 / 13</div>
       <button class="ob-btn" id="ob-n11" disabled onclick="obGoTo(12)">Continue</button>
     </div>
   </div>
@@ -1518,7 +1499,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S12: Routine consistency -->
   <div class="ob-screen" id="ob-s12">
     <div class="ob-body">
-      <div class="ob-label">Question 12 of 14</div>
+      <div class="ob-label">Question 12 of 13</div>
       <div class="ob-q">How consistent are you with a daily health routine right now?</div>
       <button class="ob-opt" onclick="obSel(this,'q12','rc-very')"><span class="ob-chk">✓</span>Very — I rarely miss a day</button>
       <button class="ob-opt" onclick="obSel(this,'q12','rc-some')"><span class="ob-chk">✓</span>Somewhat — most days but not all</button>
@@ -1526,7 +1507,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q12','rc-no')"><span class="ob-chk">✓</span>No routine yet</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">12 / 14</div>
+      <div class="ob-count">12 / 13</div>
       <button class="ob-btn" id="ob-n12" disabled onclick="obGoTo(13)">Continue</button>
     </div>
   </div>
@@ -1534,7 +1515,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   <!-- S13: Primary goal -->
   <div class="ob-screen" id="ob-s13">
     <div class="ob-body">
-      <div class="ob-label">Question 13 of 14</div>
+      <div class="ob-label">Question 13 of 13</div>
       <div class="ob-q">What is your primary goal right now?</div>
       <button class="ob-opt" onclick="obSel(this,'q13','g-stop')"><span class="ob-chk">✓</span>Stop the shedding first</button>
       <button class="ob-opt" onclick="obSel(this,'q13','g-grow')"><span class="ob-chk">✓</span>Trigger and support new regrowth</button>
@@ -1543,24 +1524,8 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <button class="ob-opt" onclick="obSel(this,'q13','g-rout')"><span class="ob-chk">✓</span>Build a sustainable daily routine</button>
     </div>
     <div class="ob-foot">
-      <div class="ob-count">13 / 14</div>
-      <button class="ob-btn" id="ob-n13" disabled onclick="obGoTo(14)">Continue</button>
-    </div>
-  </div>
-
-  <!-- S14: Referral code -->
-  <div class="ob-screen" id="ob-s14">
-    <div class="ob-body" style="justify-content:center">
-      <div class="ob-label" style="text-align:center;margin-bottom:10px">Question 14 of 14</div>
-      <div class="ob-q" style="text-align:center;margin-bottom:6px">Did someone from our community send you?</div>
-      <div class="ob-sub" style="text-align:center;margin-bottom:18px">Enter their referral code to support them</div>
-      <input class="ob-input" id="ob-refcode" type="text" placeholder="Enter referral code (optional)" />
-      <div style="font-size:11px;color:#639922;text-align:center;line-height:1.6">Found HappiHeal on Reddit, Instagram, or via a friend? Their code gives them credit for helping you.</div>
-    </div>
-    <div class="ob-foot">
-      <div class="ob-count">14 / 14</div>
-      <button class="ob-btn" onclick="obGoTo(15)">See my recovery profile →</button>
-      <button class="ob-skip" onclick="obGoTo(15)">Skip for now</button>
+      <div class="ob-count">13 / 13</div>
+      <button class="ob-btn" id="ob-n13" disabled onclick="obGoTo(15)">Continue</button>
     </div>
   </div>
 
@@ -1616,6 +1581,11 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   </div>
 
   <div class="home-content">
+    <div class="hh-week" id="hh-week"></div>
+    <div class="hh-ring-card">
+      <div class="hh-ring"><svg width="92" height="92" viewBox="0 0 92 92"><circle cx="46" cy="46" r="38" fill="none" stroke="#eaf7ee" stroke-width="9"/><circle id="hh-ring-arc" cx="46" cy="46" r="38" fill="none" stroke="#258a42" stroke-width="9" stroke-linecap="round" stroke-dasharray="238.8" stroke-dashoffset="238.8" style="transition:stroke-dashoffset .8s ease"/></svg><div class="hh-ring-num"><span id="hh-ring-n">0</span><small>of 7 days</small></div></div>
+      <div><div class="hh-ring-t">Your weekly streak</div><div class="hh-ring-s">Log a little every day. Small, steady steps are what bring recovery.</div></div>
+    </div>
     <!-- WhatsApp banner -->
     <div id="wa-banner"></div>
 
@@ -1715,12 +1685,6 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       </div>
     </div>
 
-    <!-- Consultation -->
-    <div style="background:var(--bg-section);border:1px solid var(--border);border-radius:var(--r-md);padding:18px">
-      <div style="font-family:var(--font-display);font-size:13px;letter-spacing:1px;color:var(--green-deep);margin-bottom:6px">1:1 WELLNESS SESSION</div>
-      <div style="font-size:13px;color:var(--text-soft);line-height:1.6;margin-bottom:14px;font-weight:300">20 years of lived experience. A personal conversation about your journey, triggers and what to try next.</div>
-      <button onclick="showConsultationModal()" class="btn-outline" style="font-size:13px;padding:11px">Book a 1:1 Session →</button>
-    </div>
 
   </div>
 </div>
@@ -2083,7 +2047,6 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('journal'),50)"><span class="menu-icon">✍️</span><div style="flex:1"><div class="menu-label">From Harshitha's Journal</div><div class="menu-sub">3 articles · gut health, nutrition & recovery</div></div><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('learn'),50)"><span class="menu-icon">📚</span><div style="flex:1"><div class="menu-label">Learning Modules</div><div class="menu-sub">8 modules · M1 free</div></div><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)"><span class="menu-icon">⭐</span><div style="flex:1"><div class="menu-label">Upgrade Plan</div><div class="menu-sub" id="upgrade-sub">View Quarterly &amp; Annual plans</div></div><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="showConsultationModal()"><span class="menu-icon">📞</span><div style="flex:1"><div class="menu-label">Book a 1:1 Session</div><div class="menu-sub">Personal wellness session with our founder</div></div><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="handleEbookOpen()"><span class="menu-icon">📖</span><div style="flex:1"><div class="menu-label">Recovery Ebook</div><div class="menu-sub" id="ebook-menu-sub">Included in Annual plan · Or own your copy </div></div><span class="menu-arrow">›</span></div>
     </div>
 
@@ -2092,6 +2055,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <a href="/faq.html" target="_blank" class="menu-item" style="text-decoration:none;color:inherit"><span class="menu-icon">❓</span><span class="menu-label">FAQ</span><span class="menu-arrow">›</span></a>
       <div class="menu-item" onclick="showPrivacyPolicy()"><span class="menu-icon">🔒</span><span class="menu-label">Privacy Policy</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="showTerms()"><span class="menu-icon">📋</span><span class="menu-label">Terms &amp; Conditions</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" onclick="hhDeleteAccount()"><span class="menu-icon">🗑️</span><span class="menu-label">Delete my account</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="clearAllData()"><span class="menu-icon">🗑️</span><span class="menu-label">Reset My Data</span><span class="menu-arrow">›</span></div>
     </div>
 
@@ -2134,51 +2098,18 @@ let state = {
   routineTab: 'mindset',
   healTab: 'massage',
   chatHistory: [],
-  navStack: ['home'],  // navigation history for back button
+  navStack: [],  // navigation history for back button
 };
 
-const save = (k,v) => { try { localStorage.setItem('hh_'+k, JSON.stringify(v)); } catch(e){} };
+const save = (k,v) => { try { localStorage.setItem('hh_'+k, JSON.stringify(v)); } catch(e){} syncProgress(k, v); };
 const load = (k,d)  => { try { const v = localStorage.getItem('hh_'+k); return v ? JSON.parse(v) : d; } catch(e){ return d; } };
-
-async function syncProgressToSupabase(key, value) {
-  if (!currentUser) return;
-  try { await getSupabase().from('user_progress').upsert({ user_id: currentUser.id, data_key: key, data_value: value, updated_at: new Date().toISOString() }, { onConflict: 'user_id,data_key' }); } catch(e){}
-}
-
-async function restoreProgressFromSupabase() {
-  if (!currentUser) return;
-  try {
-    const { data } = await getSupabase().from('user_progress').select('data_key, data_value').eq('user_id', currentUser.id);
-    if (!data) return;
-    data.forEach(row => { if (!localStorage.getItem('hh_' + row.data_key)) save(row.data_key, row.data_value); });
-    if (state.currentScreen === 'journey') renderJourney();
-    if (state.currentScreen === 'routine') renderRoutineContent();
-    if (state.currentScreen === 'home') renderHome();
-  } catch(e){}
-}
 
 /* ── TRIAL ── */
 const TRIAL_DAYS = 3;
 function getTrialInfo() {
   const plan = currentPlan || localStorage.getItem('hh_user_plan') || 'free';
   const isPaid = plan === 'basic' || plan === 'premium' || plan === 'quarterly';
-  if (currentUser?.email === 'happiloot.store@gmail.com') return { daysLeft: 999, daysPassed: 0, isPaid: false, isExpired: false, plan: 'trial' };
-
-  // Account-level extended trial (e.g. affiliates granted 30 days of
-  // free-tier access). Checked before the standard device-based trial,
-  // and only matters if the account isn't already on a paid plan.
-  if (!isPaid) {
-    const trialExpiryStr = localStorage.getItem('hh_trial_expiry');
-    if (trialExpiryStr) {
-      const trialExpiry = new Date(trialExpiryStr);
-      if (trialExpiry > new Date()) {
-        const daysLeft = Math.max(0, Math.ceil((trialExpiry - new Date()) / 86400000));
-        return { daysLeft, daysPassed: 0, isPaid: false, isExpired: false, plan: 'trial' };
-      }
-    }
-  }
-
-  const installStr = load('install_date', null);
+  const installStr = (currentUser && window._trialStartISO) ? window._trialStartISO : load('install_date', null);
   if (!installStr) return isPaid ? { daysLeft:0, daysPassed:0, isPaid:true, isExpired:false, plan } : { daysLeft:TRIAL_DAYS, daysPassed:0, isPaid:false, isExpired:false, plan:'trial' };
   const daysPassed = Math.floor((new Date() - new Date(installStr)) / 86400000);
   const daysLeft = Math.max(0, TRIAL_DAYS - daysPassed);
@@ -2253,46 +2184,63 @@ function goTo(screen) {
 
 function goBack() {
   if (state.profileOpen) { closeProfile(); return; }
-  // Defensive: drop any accidental consecutive duplicates left over from older state
-  while (state.navStack.length > 1 && state.navStack[state.navStack.length - 1] === state.navStack[state.navStack.length - 2]) {
-    state.navStack.pop();
+  // navStack holds the screens we came FROM (goTo pushes the screen we are leaving).
+  let prev = state.navStack.pop();
+  if (!prev || prev === state.currentScreen) prev = (state.currentScreen === 'home') ? null : 'home';
+  if (!prev) return;
+  // Re-validate access in case plan/trial status changed while the app was open
+  const { isExpired } = getTrialInfo();
+  if ((TRIAL_GATED_SCREENS.includes(prev) && isExpired) || (SIGNUP_GATED_SCREENS.includes(prev) && !currentUser)) {
+    prev = 'home'; state.navStack = [];
   }
-  if (state.navStack.length > 1) {
-    state.navStack.pop(); // remove current
-    let prev = state.navStack[state.navStack.length - 1] || 'home';
-    // Re-validate access in case plan/trial status changed while the app was open
-    const { isExpired } = getTrialInfo();
-    if ((TRIAL_GATED_SCREENS.includes(prev) && isExpired) || (SIGNUP_GATED_SCREENS.includes(prev) && !currentUser)) {
-      prev = 'home';
-      state.navStack = ['home'];
-    }
-    // Navigate without pushing again
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-    const screenEl = document.getElementById('screen-' + prev);
-    if (screenEl) screenEl.classList.add('active');
-    const navEl = document.getElementById('nav-' + prev);
-    if (navEl) navEl.classList.add('active');
-    state.currentScreen = prev;
-    if (prev === 'home')    renderHome();
-    if (prev === 'journey') renderJourney();
-    if (prev === 'routine') renderRoutineContent();
-    if (prev === 'heal')    renderHeal();
-    if (prev === 'learn')   renderLearn();
-    if (prev === 'journal') renderJournal();
-    if (prev === 'pricing') renderPricing();
-    window.scrollTo(0, 0);
-  }
-  // Never let the browser navigate away — just stay on home
+  // Navigate without pushing again
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  const screenEl = document.getElementById('screen-' + prev);
+  if (screenEl) screenEl.classList.add('active');
+  const navEl = document.getElementById('nav-' + prev);
+  if (navEl) navEl.classList.add('active');
+  state.currentScreen = prev;
+  if (prev === 'home')    renderHome();
+  if (prev === 'journey') renderJourney();
+  if (prev === 'routine') renderRoutineContent();
+  if (prev === 'heal')    renderHeal();
+  if (prev === 'learn')   renderLearn();
+  if (prev === 'journal') renderJournal();
+  if (prev === 'pricing') renderPricing();
+  window.scrollTo(0, 0);
 }
 
-// Intercept browser/device back button
-window.addEventListener('popstate', function(e) {
-  e.preventDefault();
-  goBack();
+// ── BACK BUTTON (phone back / browser back) ──
+// One spare history entry is always kept so every Back press reaches us.
+// Order: close the top pop-up -> previous onboarding step -> previous screen -> (home) press twice to exit.
+function hhPushBuffer() {
+  try { if (!(history.state && history.state.hh === 'app')) history.pushState({ hh: 'app' }, '', location.href); } catch(e) {}
+}
+function hhCloseTopOverlay() {
+  const legal = document.getElementById('legal-modal'); if (legal) { legal.remove(); return true; }
+  const auth = document.getElementById('auth-modal');   if (auth)  { hideAuthModal(); return true; }
+  const sheets = document.querySelectorAll('.paywall-sheet'); if (sheets.length) { sheets[sheets.length - 1].remove(); return true; }
+  const art = document.getElementById('screen-article'); if (art && art.style.display === 'block') { closeArticle(); return true; }
+  if (state.profileOpen) { closeProfile(); return true; }
+  return false;
+}
+let _hhExitArmed = false;
+window.addEventListener('popstate', function() {
+  if (hhCloseTopOverlay()) { hhPushBuffer(); return; }
+  const ob = document.getElementById('screen-onboarding');
+  if (ob && ob.style.display === 'flex' && OB.step > 0) { obGoTo(OB.step === 15 ? 13 : OB.step - 1); hhPushBuffer(); return; }
+  if (state.currentScreen !== 'home') {
+    goBack();
+    hhPushBuffer(); return;
+  }
+  if (_hhExitArmed) return;                    // second Back on Home: let the app close
+  _hhExitArmed = true; setTimeout(() => { _hhExitArmed = false; }, 2200);
+  showToast('Press back again to exit');
 });
-// Push initial state so popstate fires (fails silently in iframes)
-try { history.pushState({ page: 'app' }, '', window.location.pathname); } catch(e) {}
+// Any tap restores the spare history entry (needed after the "press again to exit" hint).
+document.addEventListener('click', hhPushBuffer, true);
+try { history.replaceState({ hh: 'base' }, '', location.href); history.pushState({ hh: 'app' }, '', location.href); } catch(e) {}
 
 function openProfile() {
   state.profileOpen = true;
@@ -2551,6 +2499,19 @@ function renderWABanner() {
   </a>`;
 }
 
+
+function updateHomeRing(streak){
+  try{
+    const n=Math.min(streak||0,7);
+    const arc=document.getElementById('hh-ring-arc'); if(arc) arc.style.strokeDashoffset=(238.8*(1-n/7)).toFixed(1);
+    const rn=document.getElementById('hh-ring-n'); if(rn) rn.textContent=n;
+    const wk=document.getElementById('hh-week'); if(!wk) return;
+    const names=['S','M','T','W','T','F','S']; const t=new Date(); let h='';
+    for(let i=6;i>=0;i--){const d=new Date(t); d.setDate(t.getDate()-i);
+      const done=(streak||0)>i; h+='<div class="hh-day'+(i===0?' today':'')+(done?' done':'')+'"><span>'+names[d.getDay()]+'</span><div class="hh-dot">'+(done?'✓':d.getDate())+'</div></div>';}
+    wk.innerHTML=h;
+  }catch(e){}
+}
 function renderHome() {
   const h = new Date().getHours();
   const greet = h<12 ? 'Good Morning' : h<17 ? 'Good Afternoon' : 'Good Evening';
@@ -2562,6 +2523,7 @@ function renderHome() {
   const sc = document.getElementById('streak-count'); if(sc) sc.textContent = streak;
   renderAffirmation();
   renderWABanner();
+  updateHomeRing(streak);
 
   // ── ONBOARDING PROFILE CARD ──────────────────────────────
   const obDone = load('ob_done', false);
@@ -2652,39 +2614,30 @@ function nextAffirmation() { state.affirmIdx++; renderAffirmation(); }
 function renderLearn() {
   const el = document.getElementById('module-list');
   if (!el) return;
-  // Access rules:
-  // active trial        → M0 (freebie) + M1 only
-  // trial ended, unpaid  → M0 (freebie) only — everything else locked
-  // quarterly            → M0 + M1 only  (same as trial — upgrade nudge for rest)
-  // annual/premium       → all modules
-  const isAnnual = currentPlan === 'premium';
+  // Access rules (the server enforces the same rules before it hands out any PDF):
+  // Module 0 (starter guide)  -> free for everyone, no sign-in
+  // Module 1                  -> free with a free account during the 3-day trial
+  // Modules 2-7               -> Quarterly or Annual plan
+  const paid = currentPlan === 'quarterly' || currentPlan === 'premium';
   const { isExpired } = getTrialInfo();
   el.innerHTML = CONTENT.modules.map(m => {
-    let locked, tag, tagColor = '';
-    const trulyFree = m.id === 0; // the standalone lead-magnet freebie — never locked
-    if (trulyFree) {
-      locked = false;
+    let locked = false, tag = '', tagColor = 'color:var(--green-soft)', action = `openModule(${m.id})`;
+    if (m.id === 0) {
       tag = '✓ FREE';
-      tagColor = 'color:var(--green-soft)';
-    } else if (isAnnual) {
-      locked = false;
+    } else if (paid) {
       tag = '✓ UNLOCKED';
-      tagColor = 'color:var(--green-soft)';
     } else if (m.free && !isExpired) {
-      locked = false;
-      tag = '✓ FREE';
-      tagColor = 'color:var(--green-soft)';
+      if (currentUser) { tag = '✓ FREE'; }
+      else { tag = '🔑 FREE — SIGN IN TO VIEW'; action = "showToast('Create a free account to read this 🌿');showAuthModal('signup')"; }
     } else {
-      locked = true;
-      tag = '🔒 ANNUAL PLAN';
-      tagColor = 'color:var(--text-muted)';
+      locked = true; action = "goTo('pricing')";
     }
-    return `<div class="module-card ${locked?'locked':''}" onclick="${locked?"goTo('pricing')":`openModule(${m.id})`}">
+    return `<div class="module-card ${locked?'locked':''}" onclick="${action}">
       <div class="module-emoji">${m.emoji}</div>
       <div class="module-info">
         <div class="module-title">${m.title}</div>
         <div class="module-desc">${m.desc}</div>
-        <div class="module-tag" style="${tagColor}">${tag}</div>
+        ${tag ? `<div class="module-tag" style="${tagColor}">${tag}</div>` : ''}
       </div>
       ${locked ? '<div class="lock-icon">🔒</div>' : ''}
     </div>`;
@@ -2710,16 +2663,7 @@ function renderJournal() {
   `).join('');
 }
 
-async function openModule(id) {
-  const m = CONTENT.modules[id];
-  if (!m) return;
-  showToast('Opening module...');
-  try {
-    const { data } = await getSupabase().storage.from(m.bucket).createSignedUrl(m.file, 3600);
-    if (data?.signedUrl) window.open(data.signedUrl, '_blank');
-    else showToast('Could not load module. Try again.');
-  } catch(e) { showToast('Could not load module. Try again.'); }
-}
+function openModule(id) { hhOpenFile(id); }
 
 /* ── HEAL & RECHARGE ── */
 const MASSAGES = [
@@ -3339,7 +3283,7 @@ function saveRoutine() {
   const today = dateKey(new Date());
   logs[today] = { ...logs[today], routineSaved: true, routineChecked: checked, ts: Date.now() };
   save('logs', logs);
-  syncProgressToSupabase('logs', logs);
+
   showToast('Routine saved! Keep going 🌿');
 }
 
@@ -3408,7 +3352,7 @@ function saveLog() {
   if (!sleep&&!water&&!babyhairs&&!shed&&!symptoms.length&&!notes) { showToast('Fill at least one field 📝'); return; }
   const logs = load('logs',{}); const today = dateKey(new Date());
   logs[today] = { ...logs[today], sleep:sleep||null, water:water||null, babyhairs:babyhairs||null, shed:shed||null, symptoms, notes, ts:Date.now() };
-  save('logs', logs); syncProgressToSupabase('logs', logs);
+  save('logs', logs);
   showToast("Today's log saved! 🌿"); renderJourney();
 }
 
@@ -3445,7 +3389,7 @@ function renderPricing() {
     ${currentPlanBanner}
     <div style="background:var(--bg-section);border:1px solid var(--border);border-radius:var(--r-md);padding:16px 18px">
       <div style="font-size:10px;font-weight:700;letter-spacing:2px;color:var(--green-mid);margin-bottom:6px">YOUR JOURNEY, YOUR PACE</div>
-      <div style="font-size:13px;color:var(--text-mid);font-weight:400;line-height:1.65">Full access to all 8 modules, unlimited AI companion, Heal & Recharge practices, and the 260-page recovery ebook.</div>
+      <div style="font-size:13px;color:var(--text-mid);font-weight:400;line-height:1.65">Full access to all 8 modules, the AI companion and Heal & Recharge practices. The Annual plan also includes the 260-page recovery ebook.</div>
     </div>
 
     <!-- Currency display -->
@@ -3464,7 +3408,7 @@ function renderPricing() {
       <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px">~${intl ? '$7/mo' : '₹333/mo'} · Renews every 90 days</div>
       <div class="plan-divider"></div>
       <div style="display:flex;flex-direction:column;margin-bottom:18px">
-        <div class="feature-item"><span class="fi-check">✓</span> Module 1 — Foundation (your story & the approach)</div>
+        <div class="feature-item"><span class="fi-check">✓</span> All 8 modules — the full guide library</div>
         <div class="feature-item"><span class="fi-check">✓</span> Unlimited AI companion</div>
         <div class="feature-item"><span class="fi-check">✓</span> Heal & Recharge practices</div>
         <div class="feature-item"><span class="fi-check">✓</span> Full daily routines & tracker</div>
@@ -3522,7 +3466,7 @@ function startPayment(planType, intl) {
   const key = planType + suffix;
   const price = PLAN_PRICES[key];
   if (!price) return;
-  payWithRazorpay(key, price.label, price.currency, isAnnual);
+  hhBuy(planType);
 }
 
 /* ── PROFILE ── */
@@ -3546,7 +3490,7 @@ function renderProfile() {
       const expiry = localStorage.getItem('hh_plan_expiry');
       const isQPlan = currentPlan === 'quarterly';
       const planTitle = isQPlan ? 'Quarterly Plan Active' : 'Annual Plan Active';
-      const planNote  = isQPlan ? 'Module 1 unlocked · Upgrade to Annual for all 8 modules' : 'All 8 modules unlocked · Ebook included';
+      const planNote  = isQPlan ? 'All 8 modules unlocked · Upgrade to Annual for the ebook & founder call' : 'All 8 modules unlocked · Ebook included';
       const upgradeBtn = isQPlan ? `<button onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)" class="btn-outline" style="font-size:12px;padding:9px;margin-top:10px">Upgrade to Annual →</button>` : '';
       planBlock.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="font-size:20px">✦</div><div><div style="font-size:15px;font-weight:700;color:var(--green-deep)">${planTitle}</div><div style="font-size:12px;color:var(--text-muted);font-weight:300;margin-top:2px">${planNote}</div>${expiry?`<div style="font-size:11px;color:var(--text-muted);margin-top:2px">Expires ${new Date(expiry).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</div>`:''}</div></div>${upgradeBtn}`;
     } else if (isExpired) {
@@ -3588,8 +3532,8 @@ function renderProfile() {
 
 function handleEbookOpen() {
   // Annual plan gets ebook included
-  if (currentPlan === 'premium') {
-    window.open(EBOOK_VIEW_LINK, '_blank');
+  if (currentPlan === 'premium' || window._ebookOwned) {
+    hhOpenFile('ebook');
     return;
   }
   // Show ebook purchase options
@@ -3623,28 +3567,7 @@ function handleEbookOpen() {
   el.addEventListener('click', e => { if(e.target===el) el.remove(); });
 }
 
-function ebookStandalonePurchase() {
-  if (!currentUser) { showAuthModal('signin'); return; }
-  const intl = isInternational();
-  const rzp = new Razorpay({
-    key: RAZORPAY_KEY,
-    amount: intl ? 2700 : 179900,
-    currency: intl ? 'USD' : 'INR',
-    name: 'HappiHeal',
-    description: 'Recovery Ebook — 260-page alopecia guide',
-    prefill: { email: currentUser.email, name: currentUser.user_metadata?.full_name || '' },
-    theme: { color: '#258a42' },
-    handler: async function(response) {
-      try {
-        const { data } = await getSupabase().storage.from('Modules').createSignedUrl('From Hair Loss to Hair Growth.pdf', 3600);
-        if (data?.signedUrl) window.open(data.signedUrl, '_blank');
-        else window.open('${EBOOK_DOWNLOAD_LINK}', '_blank');
-      } catch(e) { window.open('${EBOOK_DOWNLOAD_LINK}', '_blank'); }
-      showToast('Ebook download started! 📖');
-    }
-  });
-  rzp.open();
-}
+function ebookStandalonePurchase() { hhBuy('ebook'); }
 
 /* ── AI CHAT ── */
 function searchKnowledgeBase(question) {
@@ -3682,27 +3605,36 @@ function showAuthModal(mode) {
   document.getElementById('auth-modal')?.remove();
   const m = document.createElement('div'); m.id = 'auth-modal'; m.className = 'auth-modal-bg';
   m.innerHTML = `<div class="auth-modal-box">
-    <button onclick="hideAuthModal()" style="position:absolute;top:16px;right:16px;width:28px;height:28px;background:var(--bg);border-radius:50%;font-size:13px;color:var(--text-muted)">✕</button>
+    <button type="button" onclick="hideAuthModal()" style="position:absolute;top:16px;right:16px;width:28px;height:28px;background:var(--bg);border-radius:50%;font-size:13px;color:var(--text-muted)">✕</button>
     <div style="text-align:center;margin-bottom:22px">
       <div style="font-family:var(--font-display);font-size:20px;letter-spacing:2px;color:var(--green-deep);margin-bottom:4px">HAPPIHEAL</div>
       <div style="font-size:12px;color:var(--text-muted);font-weight:300">Your wellness companion</div>
     </div>
-    <div style="display:flex;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm);padding:4px;margin-bottom:18px;gap:3px">
-      <button id="tab-signin" onclick="switchAuthTab('signin')" style="flex:1;padding:8px;border-radius:8px;font-size:13px;font-weight:700;background:var(--white);color:var(--green-deep);transition:all 0.2s;border:1px solid var(--border)">Sign In</button>
-      <button id="tab-signup" onclick="switchAuthTab('signup')" style="flex:1;padding:8px;border-radius:8px;font-size:13px;font-weight:600;background:none;color:var(--text-muted);transition:all 0.2s">Sign Up</button>
+    <div id="auth-tabs" style="display:flex;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm);padding:4px;margin-bottom:18px;gap:3px">
+      <button type="button" id="tab-signin" onclick="switchAuthTab('signin')" style="flex:1;padding:8px;border-radius:8px;font-size:13px;font-weight:700;background:var(--white);color:var(--green-deep);transition:all 0.2s;border:1px solid var(--border)">Sign In</button>
+      <button type="button" id="tab-signup" onclick="switchAuthTab('signup')" style="flex:1;padding:8px;border-radius:8px;font-size:13px;font-weight:600;background:none;color:var(--text-muted);transition:all 0.2s">Sign Up</button>
     </div>
-    <div id="auth-form-signin">
-      <input id="signin-email" type="email" placeholder="Email address" class="auth-input"/>
-      <input id="signin-password" type="password" placeholder="Password" class="auth-input"/>
+    <form id="auth-form-signin" onsubmit="event.preventDefault();handleSignIn()" autocomplete="on">
+      <input id="signin-email" name="email" type="email" inputmode="email" autocomplete="username" placeholder="Email address" class="auth-input"/>
+      <input id="signin-password" name="password" type="password" autocomplete="current-password" placeholder="Password" class="auth-input"/>
       <div id="signin-error" style="color:#C4513A;font-size:12px;margin-bottom:10px;display:none"></div>
-      <button onclick="handleSignIn()" class="btn-gold">Sign In →</button>
-    </div>
-    <div id="auth-form-signup" style="display:none">
-      <input id="signup-name" type="text" placeholder="Your name" class="auth-input"/>
-      <input id="signup-email" type="email" placeholder="Email address" class="auth-input"/>
-      <input id="signup-password" type="password" placeholder="Password (min 6 chars)" class="auth-input"/>
+      <button type="submit" id="signin-btn" class="btn-gold">Sign In →</button>
+      <div style="text-align:center;margin-top:12px"><button type="button" onclick="hhShowReset()" style="font-size:12px;color:var(--green-mid);text-decoration:underline">Forgot password?</button></div>
+    </form>
+    <form id="auth-form-signup" onsubmit="event.preventDefault();handleSignUp()" autocomplete="on" style="display:none">
+      <input id="signup-name" name="name" type="text" autocomplete="name" placeholder="Your name" class="auth-input"/>
+      <input id="signup-email" name="email" type="email" inputmode="email" autocomplete="username" placeholder="Email address" class="auth-input"/>
+      <input id="signup-password" name="new-password" type="password" autocomplete="new-password" placeholder="Password (min 6 chars)" class="auth-input"/>
       <div id="signup-error" style="color:#C4513A;font-size:12px;margin-bottom:10px;display:none"></div>
-      <button onclick="handleSignUp()" class="btn-gold">Create Account →</button>
+      <button type="submit" id="signup-btn" class="btn-gold">Create Account →</button>
+    </form>
+    <div id="auth-form-reset" style="display:none">
+      <div style="font-size:15px;font-weight:700;color:var(--green-deep);margin-bottom:6px">Reset your password</div>
+      <div style="font-size:12px;color:var(--text-muted);line-height:1.6;margin-bottom:14px">Enter the email you signed up with. We'll email you a link to choose a new password.</div>
+      <input id="reset-email" type="email" inputmode="email" autocomplete="username" placeholder="Email address" class="auth-input"/>
+      <div id="reset-msg" style="font-size:12px;margin-bottom:10px;display:none"></div>
+      <button type="button" id="reset-btn" onclick="hhSendReset()" class="btn-gold">Send reset link →</button>
+      <div style="text-align:center;margin-top:12px"><button type="button" onclick="switchAuthTab('signin')" style="font-size:12px;color:var(--green-mid);text-decoration:underline">← Back to sign in</button></div>
     </div>
     <div style="text-align:center;margin-top:14px;font-size:11px;color:var(--text-muted)">Your healing journey begins here 🌿</div>
   </div>`;
@@ -3714,6 +3646,8 @@ function hideAuthModal() { document.getElementById('auth-modal')?.remove(); }
 function switchAuthTab(tab) {
   document.getElementById('auth-form-signin').style.display = tab==='signin'?'block':'none';
   document.getElementById('auth-form-signup').style.display = tab==='signup'?'block':'none';
+  document.getElementById('auth-form-reset').style.display  = tab==='reset'?'block':'none';
+  document.getElementById('auth-tabs').style.display = tab==='reset'?'none':'flex';
   document.getElementById('tab-signin').style.background = tab==='signin'?'var(--white)':'none';
   document.getElementById('tab-signin').style.color = tab==='signin'?'var(--green-mid)':'var(--text-muted)';
   document.getElementById('tab-signin').style.border = tab==='signin'?'1px solid var(--border)':'none';
@@ -3721,14 +3655,54 @@ function switchAuthTab(tab) {
   document.getElementById('tab-signup').style.color = tab==='signup'?'var(--green-mid)':'var(--text-muted)';
   document.getElementById('tab-signup').style.border = tab==='signup'?'1px solid var(--border)':'none';
 }
+function hhShowReset() {
+  const typed = (document.getElementById('signin-email') || {}).value || '';
+  switchAuthTab('reset');
+  const r = document.getElementById('reset-email'); if (r) { r.value = typed.trim(); r.focus(); }
+}
+async function hhSendReset() {
+  const email = (document.getElementById('reset-email').value || '').trim();
+  const msg = document.getElementById('reset-msg'); const btn = document.getElementById('reset-btn');
+  const say = (t, ok) => { msg.textContent = t; msg.style.color = ok ? 'var(--green-mid)' : '#C4513A'; msg.style.display = 'block'; };
+  if (!email) { say('Please enter your email address.', false); return; }
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    try { await fbAuth.sendPasswordResetEmail(email, { url: 'https://app.happiheal.in/' }); }
+    catch (e) {
+      if (e && (e.code === 'auth/unauthorized-continue-uri' || e.code === 'auth/invalid-continue-uri')) await fbAuth.sendPasswordResetEmail(email);
+      else throw e;
+    }
+    document.getElementById('auth-form-reset').innerHTML = `
+      <div style="text-align:center;font-size:34px;margin-bottom:8px">📧</div>
+      <div style="font-size:15px;font-weight:700;color:var(--green-deep);text-align:center;margin-bottom:8px">Check your email</div>
+      <div style="font-size:13px;color:var(--text-soft);line-height:1.7;text-align:center;margin-bottom:14px">If an account exists for <b>${email.replace(/[<>&"]/g,'')}</b>, we've sent a link to reset your password.<br><br>1. Open the email (check <b>Spam / Promotions</b> too)<br>2. Tap the link and choose a new password<br>3. Come back here and sign in</div>
+      <button type="button" onclick="switchAuthTab('signin')" class="btn-gold">Back to sign in →</button>
+      <div style="text-align:center;margin-top:12px"><button type="button" onclick="hhResendReset('${email.replace(/['"<>&\\]/g,'')}')" style="font-size:12px;color:var(--green-mid);text-decoration:underline">Didn't get it? Send again</button></div>`;
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Send reset link →';
+    say(e && e.code === 'auth/invalid-email' ? 'Please enter a valid email address.'
+      : e && e.code === 'auth/too-many-requests' ? 'Too many attempts. Please try again in a little while.'
+      : e && e.code === 'auth/network-request-failed' ? 'Network problem. Check your connection and try again.'
+      : 'Could not send the email. Please try again.', false);
+  }
+}
+async function hhResendReset(email) {
+  try { await fbAuth.sendPasswordResetEmail(email); showToast('Sent again. Check your inbox and spam folder.'); }
+  catch (e) { showToast('Could not send. Please try again in a little while.'); }
+}
+// Offer to save the password in the phone's password manager (so users don't retype it)
+async function hhRememberPassword(email, password, name) {
+  try { if (window.PasswordCredential && navigator.credentials) await navigator.credentials.store(new PasswordCredential({ id: email, password, name: name || email })); } catch(e) {}
+}
 async function handleSignIn() {
   const email = document.getElementById('signin-email').value.trim();
   const password = document.getElementById('signin-password').value;
   const err = document.getElementById('signin-error'); err.style.display='none';
   if (!email||!password) { err.textContent='Please fill in all fields'; err.style.display='block'; return; }
-  const btn = err.previousElementSibling; if(btn) btn.textContent='Signing in...';
+  const btn = document.getElementById('signin-btn'); if(btn) { btn.textContent='Signing in...'; btn.disabled = true; }
   const { error } = await signIn(email, password);
-  if (error) { err.textContent=error; err.style.display='block'; if(btn) btn.textContent='Sign In →'; return; }
+  if (error) { err.textContent=error; err.style.display='block'; if(btn) { btn.textContent='Sign In →'; btn.disabled = false; } return; }
+  hhRememberPassword(email, password, '');
   hideAuthModal(); renderHome(); renderProfile(); showToast('Welcome back 🌿');
 }
 async function handleSignUp() {
@@ -3738,8 +3712,10 @@ async function handleSignUp() {
   const err=document.getElementById('signup-error'); err.style.display='none';
   if(!name||!email||!password){err.textContent='Please fill in all fields';err.style.display='block';return;}
   if(password.length<6){err.textContent='Password must be at least 6 characters';err.style.display='block';return;}
+  const btn = document.getElementById('signup-btn'); if(btn) { btn.textContent='Creating account...'; btn.disabled = true; }
   const {error}=await signUp(email,password,name);
-  if(error){err.textContent=error.includes('already registered')?'Email already registered — please Sign In':error;err.style.display='block';return;}
+  if(error){err.textContent=error;err.style.display='block'; if(btn) { btn.textContent='Create Account →'; btn.disabled = false; } return;}
+  hhRememberPassword(email, password, name);
   if(!load('install_date',null)) save('install_date',new Date().toISOString());
   hideAuthModal(); renderHome(); renderProfile(); showToast('Welcome to HappiHeal! 🌿');
 }
@@ -3768,51 +3744,6 @@ function showBreathModal(title, content, icon) {
     <button onclick="this.closest('.paywall-sheet').remove()" class="btn-gold" style="font-size:13px;padding:12px">Got it · Begin →</button>
   </div>`;
   document.body.appendChild(el); el.addEventListener('click',e=>{if(e.target===el)el.remove();});
-}
-
-/* ── CONSULTATION ── */
-function showConsultationModal() {
-  const el = document.createElement('div'); el.className = 'paywall-sheet';
-  el.innerHTML = `<div class="paywall-inner" style="overflow-y:auto;max-height:90vh">
-    <div style="text-align:center;margin-bottom:18px">
-      <div style="font-size:32px;margin-bottom:8px">🌿</div>
-      <div style="font-family:var(--font-display);font-size:16px;letter-spacing:1px;color:var(--green-deep)">BOOK A WELLNESS SESSION</div>
-      <div style="font-size:13px;color:var(--text-muted);margin-top:6px;font-weight:300">A personal 20-minute session about your recovery journey</div>
-    </div>
-    <div style="background:var(--green-mist);border:1px solid var(--green-pale);border-radius:var(--r-md);padding:14px 16px;margin-bottom:14px">
-      <div style="font-size:12px;color:var(--text-soft);line-height:1.8;font-weight:300">🌱 Your current routine and what's working<br>🥗 Nutrition and lifestyle patterns<br>💤 Sleep and stress factors<br>🔍 What to focus on next</div>
-    </div>
-    <div style="background:rgba(139,58,42,0.1);border-radius:var(--r-sm);padding:10px 14px;margin-bottom:16px;font-size:11px;color:var(--text-muted)">⚠️ Not a medical consultation. This is personal experience with natural methods, shared — not medical advice.</div>
-    <button onclick="this.closest('.paywall-sheet').remove();_triggerConsultationPayment()" class="btn-gold" style="width:100%;margin-bottom:10px">Book & Pay Securely — ₹499 / $11 →</button>
-    <button onclick="this.closest('.paywall-sheet').remove()" class="btn-outline" style="font-size:13px">Maybe later</button>
-  </div>`;
-  document.body.appendChild(el); el.addEventListener('click',e=>{if(e.target===el)el.remove();});
-}
-
-function _triggerConsultationPayment() {
-  if (!currentUser) { showAuthModal('signin'); return; }
-  const intl = isInternational();
-  try {
-    const rzp = new Razorpay({
-      key: RAZORPAY_KEY,
-      amount: intl ? 1100 : 49900,
-      currency: intl ? 'USD' : 'INR',
-      name: 'HappiHeal',
-      description: '1:1 Wellness Session (20 min)',
-      prefill: { email: currentUser.email, name: currentUser.user_metadata?.full_name || '' },
-      theme: { color: '#258a42' },
-      handler: async function(response) {
-        showToast('Booking confirmed! We will reach out within 24 hrs 🌿');
-        try {
-          await fetch('https://formspree.io/f/xdoqpnnk', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: currentUser.email, name: currentUser.user_metadata?.full_name || '', payment_id: response.razorpay_payment_id, type: '1:1 Session' })
-          });
-        } catch(e) {}
-      }
-    });
-    rzp.open();
-  } catch(e) { showToast('Payment failed to load. Please try again.'); }
 }
 
 /* ── UTILITY ── */
@@ -3860,41 +3791,30 @@ function showLegalModal(title, icon, htmlContent) {
 
 function showPrivacyPolicy() {
   showLegalModal('Privacy Policy', '🔒', `
-    <p style="font-size:11px;color:var(--green-soft);margin-bottom:16px">Last updated: April 2026 &nbsp;|&nbsp; HappiHeal by HappiLoot</p>
-
-    <div style="font-weight:700;color:var(--green-deep);margin-bottom:6px">1. Who We Are</div>
-    <p>HappiHeal is a digital wellness app created by Harshitha MV, operating under HappiLoot. We help people with alopecia areata through natural remedies, routines, and holistic guidance based on 20+ years of personal experience.</p>
-    <p style="margin-top:6px">Contact: <a href="mailto:contact.happiloot@gmail.com" style="color:var(--green-mid)">contact.happiloot@gmail.com</a></p>
-
-    <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">2. What Data We Collect</div>
-    <p><b>Account data:</b> Your name and email address when you sign up. Stored securely via our authentication provider.</p>
-    <p style="margin-top:6px"><b>Payment data:</b> We collect only the payment ID to confirm your purchase. We do not store your card number, UPI ID, or banking details — these are handled entirely by our payment processor under PCI-DSS compliant systems.</p>
-    <p style="margin-top:6px"><b>App usage data:</b> Your daily logs, streaks, and checklist data are stored locally on your device (localStorage). We cannot access this data; it never leaves your phone.</p>
-    <p style="margin-top:6px"><b>Photos:</b> HappiHeal does not ask you to upload or store photos. Any progress photos you take are saved to your device's gallery — we have no access to them.</p>
-
-    <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">3. What We Do NOT Collect</div>
-    <p>No cookies or tracking pixels<br>No health records or medical data<br>No location data<br>No device identifiers<br>No data sold to third parties — ever</p>
-    <p style="margin-top:6px">We do not process sensitive personal data under India's DPDP framework.</p>
-
-    <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">4. How We Use Your Data</div>
-    <p>Your email is used to create and manage your account, send plan confirmation, and respond to support requests. We do not send marketing emails without your explicit consent.</p>
-
-    <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">5. Third-Party Services</div>
-    <p>We use: Authentication provider (sign-up and profile storage) · Payment processor (PCI-DSS compliant, RBI-recognized) · AI service that powers the Ask AI feature. Your questions are sent to the AI API and are not stored by us.</p>
-
-    <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">6. Your Rights (DPDP Act 2023)</div>
-    <p>Under India's Digital Personal Data Protection Act 2023, you have the right to:<br>Access the personal data we hold about you<br>Correct inaccurate data<br>Request deletion of your account and associated data<br>Withdraw consent at any time</p>
-    <p style="margin-top:6px">Email <a href="mailto:contact.happiloot@gmail.com" style="color:var(--green-mid)">contact.happiloot@gmail.com</a> and we will respond within 7 business days.</p>
-
-    <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">7. Data Security &amp; Retention</div>
-    <p>Your account data is protected using industry-standard security and HTTPS encryption in transit. We follow data minimization principles and retain your data only while your account is active or as required by law. You may request deletion at any time.</p>
-
-    <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">8. Children</div>
-    <p>HappiHeal is intended for users aged 18 and above. We do not knowingly collect data from minors.</p>
-
-    <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">9. Changes to This Policy</div>
-    <p>We may update this Privacy Policy occasionally. Significant changes will be communicated via the app or email. Continued use means you accept the updated policy.</p>
-  `);
+<p style="font-size:11px;color:var(--green-soft);margin-bottom:16px">Last updated: November 2026 | HappiHeal by HappiLoot</p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">1. Who we are</div>
+<p>HappiHeal is a wellness app created by Harshitha MV, operating under HappiLoot, Bengaluru, India. It shares natural routines and personal experience for people living with alopecia. Contact: <a href="mailto:contact.happiloot@gmail.com">contact.happiloot@gmail.com</a></p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">2. What we collect</div>
+<p><b>Account data:</b> your name, email address and password (the password is handled by Google Firebase Authentication; we never see it in readable form).</p>
+<p><b>Wellness information you choose to enter:</b> your onboarding answers (for example hair-loss type, goals, stress, sleep, diet, and any conditions you select), daily logs, routine checklists, water tracking and hair-care type. This is health-related information. It is saved to your account so you can restore it on a new phone. We use it only to personalise the app. We do not sell it, share it for advertising, or use it for ads.</p>
+<p><b>Purchase status:</b> your plan, its expiry date and whether you own the ebook. Payments inside the Android app are processed by Google Play. Payments on our website are processed by Razorpay. We receive a payment or subscription ID and its status, never your card, UPI or bank details.</p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">3. What we do not collect</div>
+<p>We do not collect your location, contacts, photos, advertising ID or device identifiers, and the app contains no advertising or analytics trackers. The Ask feature answers from content built into the app; your questions are not sent to any server.</p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">4. Who processes data for us</div>
+<p>Google Firebase / Google Cloud (sign-in, database and file storage), Google Play (in-app billing), Razorpay (website payments), and Google Fonts (font files are loaded from Google, which can see your IP address). Support emails go to the address above.</p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">5. How long we keep it</div>
+<p>We keep your data while your account exists. When you delete your account, your profile and saved progress are erased. Transaction records held by payment providers, or that tax law requires us to keep, may be retained as the law requires.</p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">6. Deleting your account and your rights</div>
+<p>You can delete your account and data inside the app: Profile → Delete my account. You can also request deletion at <a href="https://app.happiheal.in/delete-account.html">https://app.happiheal.in/delete-account.html</a> or by email. Under India's Digital Personal Data Protection Act 2023 you may also ask to access or correct your data or withdraw consent. We reply within 7 business days. If you subscribed through Google Play, cancel the subscription in Play Store → Subscriptions; deleting your account does not cancel a Google Play subscription.</p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">7. Security</div>
+<p>Data is encrypted in transit (HTTPS) and stored with Google Cloud. Your plan can only be changed by our servers after a verified payment.</p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">8. Children</div>
+<p>HappiHeal is intended for people aged 18 and over. We do not knowingly collect data from children.</p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">9. Not medical advice</div>
+<p>HappiHeal shares personal experience and general wellness information. It is not medical advice, diagnosis or treatment. Please consult a qualified doctor about your condition.</p>
+<div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">10. Changes</div>
+<p>If we change this policy we will update the date above and notify you in the app for significant changes.</p>
+`);
 }
 
 function showTerms() {
@@ -3910,7 +3830,7 @@ function showTerms() {
     <p>Results vary from person to person. Natural remedies that worked for me may not work for everyone. HappiHeal makes no guarantees of any specific outcome.</p>
 
     <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">2. Digital Products — No Refund Policy</div>
-    <p>All purchases on HappiHeal are for digital products and services. By completing a purchase you acknowledge:<br>Digital products are delivered instantly upon payment.<br>Once accessed, digital content cannot be returned.<br>All sales are final — no refunds are offered, except in cases of non-delivery due to technical errors on our end.<br>Subscriptions can be cancelled at any time; cancellation stops future billing but does not refund the current period.</p>
+    <p>All purchases on HappiHeal are for digital products and services. By completing a purchase you acknowledge:<br>Digital products are delivered instantly upon payment.<br>Once accessed, digital content cannot be returned.<br>All sales are final — no refunds are offered, except in cases of non-delivery due to technical errors on our end.<br>Purchases made through Google Play are also subject to Google Play's refund policy, and Google Play subscriptions are managed and cancelled in Play Store → Subscriptions.<br>Subscriptions can be cancelled at any time; cancellation stops future billing but does not refund the current period.</p>
     <p style="margin-top:6px">If your plan did not activate after payment, please email <a href="mailto:contact.happiloot@gmail.com" style="color:var(--green-mid)">contact.happiloot@gmail.com</a> with your payment ID and we will resolve it within 24 hours.</p>
 
     <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">3. Intellectual Property</div>
@@ -3938,11 +3858,12 @@ function showInfoModal(title, content) { showLegalModal(title, "ℹ️", "<p>" +
 
 function clearAllData() {
   if (!confirm('This will permanently delete all your progress data. Continue?')) return;
-  // Never touch the Supabase session key (hh_session) or the user's own
+  // Never touch the user's own
   // sign-in bookkeeping here — this button clears progress data, it should
   // not sign the user out as a side effect.
-  const KEEP = new Set(['hh_session', 'hh_user_email', 'hh_user_name', 'hh_user_plan', 'hh_plan_expiry', 'hh_trial_expiry', 'hh_affiliate_code']);
+  const KEEP = new Set(['hh_user_email', 'hh_user_name', 'hh_user_plan', 'hh_plan_expiry']);
   Object.keys(localStorage).filter(k=>k.startsWith('hh_') && !KEEP.has(k)).forEach(k=>localStorage.removeItem(k));
+  hhClearRemoteProgress();
   showToast('Data cleared. Fresh start 🌱');
   goTo('home'); renderHome();
 }

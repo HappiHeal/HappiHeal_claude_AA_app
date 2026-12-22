@@ -1,13 +1,15 @@
 // HappiHeal service worker — app-shell caching only.
 // Bump this version string whenever you deploy a new version of index.html
 // so returning users get the fresh copy instead of a stale cached one.
-const CACHE_VERSION = 'happiheal-v1';
+const CACHE_VERSION = 'happiheal-play-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.json',
   '/icon-192.png',
-  '/icon-512.png'
+  '/icon-512.png',
+  '/privacy.html',
+  '/delete-account.html'
 ];
 
 // Install: pre-cache the app shell.
@@ -32,8 +34,8 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Fetch: only handle same-origin GET requests. Everything else (Supabase
-// auth/data calls, Razorpay checkout, Google Fonts, CDN scripts) passes
+// Fetch: only handle same-origin GET requests. Everything else (Firebase
+// auth/data calls, Cloud Functions, Razorpay checkout, Google Fonts, CDN scripts) passes
 // straight through to the network untouched — this worker never caches
 // or intercepts third-party or non-GET traffic.
 self.addEventListener('fetch', (event) => {
