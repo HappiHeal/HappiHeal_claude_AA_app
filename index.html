@@ -19,7 +19,7 @@
 <!-- Twitter Card -->
 <meta name="twitter:card" content="summary_large_image"/>
 <meta name="twitter:title" content="HappiHeal — Natural Alopecia Recovery"/>
-<meta name="twitter:description" content="20+ years of lived experience with alopecia, turned into a recovery app. Nutrition, scalp care, AI companion & ebook."/>
+<meta name="twitter:description" content="20+ years of lived experience with alopecia, turned into a recovery app. Nutrition, scalp care, AI companion & a complete recovery guide."/>
 
 <title>HappiHeal — Natural Alopecia Areata Recovery App | Built from Lived Experience</title>
 
@@ -114,7 +114,11 @@ const hhCall = (name) => firebase.app().functions('asia-south1').httpsCallable(n
 
 // Google Play Billing is used when the app runs as the Play Store app (TWA).
 // On the website (normal browser) Razorpay is used instead.
-const HH_IN_PLAY = ('getDigitalGoodsService' in window);
+const HH_IN_PLAY = ('getDigitalGoodsService' in window);   // only a hint: Chrome can expose it outside the Play app too
+async function hhPlaySvc() {
+  if (!HH_IN_PLAY) return null;
+  try { return await window.getDigitalGoodsService('https://play.google.com/billing'); } catch (e) { return null; }
+}
 const HH_SKUS = { quarterly: 'hh_quarterly', annual: 'hh_annual', ebook: 'hh_ebook' };
 const SYNC_KEYS = ['logs', 'ob_answers', 'ob_multi11', 'ob_done', 'hair_type', 'routine_today', 'routine_date', 'water_today'];
 const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
@@ -322,12 +326,13 @@ async function hhWebPurchase(kind) {
     };
     if (d.subscription_id) opts.subscription_id = d.subscription_id; else opts.order_id = d.order_id;
     new Razorpay(opts).open();
-  } catch (e) { showToast((e && e.message) || 'Could not start payment. Try again.'); }
+  } catch (e) { showToast(e && e.code === 'functions/failed-precondition' ? e.message : 'Could not start the payment. Please try again in a moment.'); }
 }
 
-function hhBuy(kind) {
+async function hhBuy(kind) {
   if (!currentUser) { showAuthModal('signin'); return; }
-  return HH_IN_PLAY ? hhPlayPurchase(kind) : hhWebPurchase(kind);
+  const svc = await hhPlaySvc();                 // works only inside the Play Store app
+  return svc ? hhPlayPurchase(kind) : hhWebPurchase(kind);
 }
 
 // ── FILES (modules + ebook): link is issued by the server only if the plan allows it ──
@@ -339,7 +344,8 @@ async function hhOpenFile(which) {
     const w = window.open(r.data.url, '_blank');
     if (!w) location.href = r.data.url;
   } catch (e) {
-    showToast(e && e.code === 'functions/permission-denied' ? 'This is locked — please upgrade to open it.' : 'Could not load. Try again.');
+    showToast(e && e.code === 'functions/permission-denied' ? 'This is locked — please upgrade to open it.'
+      : e && e.code === 'functions/not-found' ? 'This guide is not available yet. Please try again soon.' : 'Could not load. Try again.');
   }
 }
 
@@ -1597,7 +1603,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
         <div style="font-size:12px;color:var(--text-muted)">🍃 Natural remedies</div>
         <div style="font-size:12px;color:var(--text-muted)">💬 AI wellness guide</div>
         <div style="font-size:12px;color:var(--text-muted)">📊 Progress tracker</div>
-        <div style="font-size:12px;color:var(--text-muted)">📖 260-page ebook</div>
+        <div style="font-size:12px;color:var(--text-muted)">📖 Complete Recovery Guide</div>
       </div>
       <button onclick="showAuthModal('signup')" class="btn-gold">Begin Your Free Journey →</button>
     </div>
@@ -2047,7 +2053,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('journal'),50)"><span class="menu-icon">✍️</span><div style="flex:1"><div class="menu-label">From Harshitha's Journal</div><div class="menu-sub">3 articles · gut health, nutrition & recovery</div></div><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('learn'),50)"><span class="menu-icon">📚</span><div style="flex:1"><div class="menu-label">Learning Modules</div><div class="menu-sub">8 modules · M1 free</div></div><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)"><span class="menu-icon">⭐</span><div style="flex:1"><div class="menu-label">Upgrade Plan</div><div class="menu-sub" id="upgrade-sub">View Quarterly &amp; Annual plans</div></div><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="handleEbookOpen()"><span class="menu-icon">📖</span><div style="flex:1"><div class="menu-label">Recovery Ebook</div><div class="menu-sub" id="ebook-menu-sub">Included in Annual plan · Or own your copy </div></div><span class="menu-arrow">›</span></div>
+      <div class="menu-item" onclick="handleEbookOpen()"><span class="menu-icon">📖</span><div style="flex:1"><div class="menu-label">Complete Recovery Guide</div><div class="menu-sub" id="ebook-menu-sub">Included in Annual plan · Or own your copy </div></div><span class="menu-arrow">›</span></div>
     </div>
 
     <div class="menu-list">
@@ -3389,7 +3395,7 @@ function renderPricing() {
     ${currentPlanBanner}
     <div style="background:var(--bg-section);border:1px solid var(--border);border-radius:var(--r-md);padding:16px 18px">
       <div style="font-size:10px;font-weight:700;letter-spacing:2px;color:var(--green-mid);margin-bottom:6px">YOUR JOURNEY, YOUR PACE</div>
-      <div style="font-size:13px;color:var(--text-mid);font-weight:400;line-height:1.65">Full access to all 8 modules, the AI companion and Heal & Recharge practices. The Annual plan also includes the 260-page recovery ebook.</div>
+      <div style="font-size:13px;color:var(--text-mid);font-weight:400;line-height:1.65">Full access to all 8 modules, the AI companion and Heal & Recharge practices. The Annual plan also includes the Complete Recovery Guide (260 pages).</div>
     </div>
 
     <!-- Currency display -->
@@ -3436,7 +3442,7 @@ function renderPricing() {
       <div class="plan-divider"></div>
       <div style="display:flex;flex-direction:column;margin-bottom:18px">
         <div class="feature-item"><span class="fi-check">✓</span> Everything in Seasonal Plan</div>
-        <div class="feature-item"><span class="fi-check">✓</span> 260-page Recovery Ebook <span style="color:var(--green-deep);font-size:10px;margin-left:4px">FREE</span></div>
+        <div class="feature-item"><span class="fi-check">✓</span> Complete Recovery Guide (260 pages) <span style="color:var(--green-deep);font-size:10px;margin-left:4px">FREE</span></div>
         <div class="feature-item"><span class="fi-check">✓</span> 1:1 Discovery call with our founder</div>
         <div class="feature-item"><span class="fi-check">✓</span> All future features included</div>
         <div class="feature-item"><span class="fi-check">✓</span> Priority email support</div>
@@ -3490,13 +3496,13 @@ function renderProfile() {
       const expiry = localStorage.getItem('hh_plan_expiry');
       const isQPlan = currentPlan === 'quarterly';
       const planTitle = isQPlan ? 'Quarterly Plan Active' : 'Annual Plan Active';
-      const planNote  = isQPlan ? 'All 8 modules unlocked · Upgrade to Annual for the ebook & founder call' : 'All 8 modules unlocked · Ebook included';
+      const planNote  = isQPlan ? 'All 8 modules unlocked · Upgrade to Annual for the Complete Recovery Guide & founder call' : 'All 8 modules unlocked · Complete Recovery Guide included';
       const upgradeBtn = isQPlan ? `<button onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)" class="btn-outline" style="font-size:12px;padding:9px;margin-top:10px">Upgrade to Annual →</button>` : '';
       planBlock.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="font-size:20px">✦</div><div><div style="font-size:15px;font-weight:700;color:var(--green-deep)">${planTitle}</div><div style="font-size:12px;color:var(--text-muted);font-weight:300;margin-top:2px">${planNote}</div>${expiry?`<div style="font-size:11px;color:var(--text-muted);margin-top:2px">Expires ${new Date(expiry).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</div>`:''}</div></div>${upgradeBtn}`;
     } else if (isExpired) {
       planBlock.innerHTML = `<div style="font-size:13px;color:var(--text-soft);margin-bottom:10px;font-weight:300">Your free access has ended. Upgrade to continue your wellness journey.</div><button onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)" class="btn-gold" style="font-size:13px;padding:12px">View Plans →</button>`;
     } else {
-      planBlock.innerHTML = `<div style="font-size:13px;color:var(--text-soft);margin-bottom:4px;font-weight:300"><strong style="color:var(--text)">${daysLeft} day${daysLeft!==1?'s':''}</strong> of free access remaining.</div><div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;font-weight:300">Upgrade anytime to unlock all 8 modules and the full ebook.</div><button onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)" class="btn-outline" style="font-size:13px;padding:11px">View Plans →</button>`;
+      planBlock.innerHTML = `<div style="font-size:13px;color:var(--text-soft);margin-bottom:4px;font-weight:300"><strong style="color:var(--text)">${daysLeft} day${daysLeft!==1?'s':''}</strong> of free access remaining.</div><div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;font-weight:300">Upgrade anytime to unlock all 8 modules. The Annual plan also includes the Complete Recovery Guide.</div><button onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)" class="btn-outline" style="font-size:13px;padding:11px">View Plans →</button>`;
     }
   }
 
@@ -3516,8 +3522,8 @@ function renderProfile() {
 
   const ebookSub = document.getElementById('ebook-menu-sub');
   if (ebookSub) {
-    if (isPaid) ebookSub.textContent = 'Included in your Annual plan · Tap to open';
-    else ebookSub.textContent = 'Included in Annual plan';
+    if (currentPlan === 'premium' || window._ebookOwned) ebookSub.textContent = 'Yours · Tap to open';
+    else ebookSub.textContent = 'Included in Annual plan · or buy it once';
   }
 
   const upgradeSub = document.getElementById('upgrade-sub');
@@ -3542,7 +3548,7 @@ function handleEbookOpen() {
   el.innerHTML = `<div class="paywall-inner">
     <div style="text-align:center;margin-bottom:20px">
       <div style="font-size:40px;margin-bottom:8px">📖</div>
-      <div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--green-deep);margin-bottom:6px">Recovery Ebook</div>
+      <div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--green-deep);margin-bottom:6px">Complete Recovery Guide</div>
       <div style="font-size:13px;color:var(--text-soft)">260 pages · A complete natural recovery guide</div>
     </div>
     <div style="background:var(--green-mist);border:1px solid var(--green-pale);border-radius:var(--r-md);padding:14px 16px;margin-bottom:16px">
@@ -3556,10 +3562,10 @@ function handleEbookOpen() {
       </div>
     </div>
     <button onclick="this.closest('.paywall-sheet').remove();ebookStandalonePurchase()" class="btn-primary" style="margin-bottom:10px">
-      Buy Ebook — ${intl ? '$27' : '₹1,799'} →
+      Buy the Guide — ${intl ? '$27' : '₹1,799'} →
     </button>
     <button onclick="this.closest('.paywall-sheet').remove();goTo('pricing')" class="btn-outline" style="font-size:13px;margin-bottom:8px">
-      Get Annual Plan — Ebook Included Free ✦
+      Get Annual Plan — Guide Included Free ✦
     </button>
     <button onclick="this.closest('.paywall-sheet').remove()" style="width:100%;padding:10px;color:var(--text-muted);font-size:13px;cursor:pointer">Maybe later</button>
   </div>`;
@@ -3797,7 +3803,7 @@ function showPrivacyPolicy() {
 <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">2. What we collect</div>
 <p><b>Account data:</b> your name, email address and password (the password is handled by Google Firebase Authentication; we never see it in readable form).</p>
 <p><b>Wellness information you choose to enter:</b> your onboarding answers (for example hair-loss type, goals, stress, sleep, diet, and any conditions you select), daily logs, routine checklists, water tracking and hair-care type. This is health-related information. It is saved to your account so you can restore it on a new phone. We use it only to personalise the app. We do not sell it, share it for advertising, or use it for ads.</p>
-<p><b>Purchase status:</b> your plan, its expiry date and whether you own the ebook. Payments inside the Android app are processed by Google Play. Payments on our website are processed by Razorpay. We receive a payment or subscription ID and its status, never your card, UPI or bank details.</p>
+<p><b>Purchase status:</b> your plan, its expiry date and whether you own the Complete Recovery Guide. Payments inside the Android app are processed by Google Play. Payments on our website are processed by Razorpay. We receive a payment or subscription ID and its status, never your card, UPI or bank details.</p>
 <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">3. What we do not collect</div>
 <p>We do not collect your location, contacts, photos, advertising ID or device identifiers, and the app contains no advertising or analytics trackers. The Ask feature answers from content built into the app; your questions are not sent to any server.</p>
 <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">4. Who processes data for us</div>
@@ -3834,8 +3840,8 @@ function showTerms() {
     <p style="margin-top:6px">If your plan did not activate after payment, please email <a href="mailto:contact.happiloot@gmail.com" style="color:var(--green-mid)">contact.happiloot@gmail.com</a> with your payment ID and we will resolve it within 24 hours.</p>
 
     <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">3. Intellectual Property</div>
-    <p>All content in HappiHeal including the ebook, modules, AI knowledge base, app design, affirmations, routines, and written content is the intellectual property of HappiLoot. You may not copy, distribute, resell, or reproduce any content without written permission.</p>
-    <p style="margin-top:6px">The ebook and module PDFs are for your personal use only. Sharing or distributing them is a violation of these terms.</p>
+    <p>All content in HappiHeal including the Complete Recovery Guide, modules, AI knowledge base, app design, affirmations, routines, and written content is the intellectual property of HappiLoot. You may not copy, distribute, resell, or reproduce any content without written permission.</p>
+    <p style="margin-top:6px">The Complete Recovery Guide and module PDFs are for your personal use only. Sharing or distributing them is a violation of these terms.</p>
 
     <div style="font-weight:700;color:var(--green-deep);margin:14px 0 6px">4. AI Wellness Coach Usage</div>
     <p>The AI Ask feature uses a third-party AI service. Responses are based on Harshitha's personal experience and the app's knowledge base. These are for informational purposes only and do not constitute medical advice. Do not rely on AI responses for medical decisions.</p>
