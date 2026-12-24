@@ -115,6 +115,9 @@ const hhCall = (name) => firebase.app().functions('asia-south1').httpsCallable(n
 // Google Play Billing is used when the app runs as the Play Store app (TWA).
 // On the website (normal browser) Razorpay is used instead.
 const HH_IN_PLAY = ('getDigitalGoodsService' in window);   // only a hint: Chrome can expose it outside the Play app too
+// Inside the Play Store app we must NEVER offer another payment method. A TWA launch has an android-app:// referrer; remember it.
+try { if (document.referrer && document.referrer.indexOf('android-app://') === 0) localStorage.setItem('hh_in_twa', '1'); } catch (e) {}
+const hhInTwa = () => { try { return localStorage.getItem('hh_in_twa') === '1'; } catch (e) { return false; } };
 async function hhPlaySvc() {
   if (!HH_IN_PLAY) return null;
   try { return await window.getDigitalGoodsService('https://play.google.com/billing'); } catch (e) { return null; }
@@ -332,7 +335,9 @@ async function hhWebPurchase(kind) {
 async function hhBuy(kind) {
   if (!currentUser) { showAuthModal('signin'); return; }
   const svc = await hhPlaySvc();                 // works only inside the Play Store app
-  return svc ? hhPlayPurchase(kind) : hhWebPurchase(kind);
+  if (svc) return hhPlayPurchase(kind);
+  if (hhInTwa()) { showToast('Purchases are temporarily unavailable. Please try again in a little while.'); return; }   // never Razorpay inside the Play app
+  return hhWebPurchase(kind);
 }
 
 // ── FILES (modules + ebook): link is issued by the server only if the plan allows it ──
