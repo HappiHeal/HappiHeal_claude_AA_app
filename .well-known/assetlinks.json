@@ -1,8 +1,14 @@
-[{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "com.happiloot.happiheal.twa",
-        "sha256_cert_fingerprints": ["49:A1:4C:67:C8:49:56:20:92:34:CF:9A:A7:43:50:46:AE:3A:21:0C:EF:2E:EE:C6:78:FB:B5:4C:6A:41:49:D7"]
-      }
-    }]
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "in.happiheal.app",
+      "sha256_cert_fingerprints": [
+        "55:D3:21:10:4C:4D:23:17:F5:61:2A:50:FA:D3:4D:B8:4D:4D:88:F9:01:29:47:DB:C9:0C:25:A8:72:0D:7D:A1",
+        "8E:51:9B:74:46:79:80:16:38:0B:DB:A1:07:6B:43:B0:D2:8C:62:02:7C:56:06:3C:43:9F:63:29:92:B3:39:55",
+        "AA:68:58:C6:08:C5:31:61:89:C6:50:52:5B:AA:4B:71:A5:9A:79:EB:EA:FE:D8:DD:54:69:5D:34:04:86:EC:42"
+      ]
+    }
+  }
+]
