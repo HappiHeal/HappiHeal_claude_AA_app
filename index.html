@@ -206,6 +206,7 @@ async function loadUserPlan(user) {
     const exp = d.planExpiry && d.planExpiry.toDate ? d.planExpiry.toDate() : null;
     if (exp && exp < new Date()) plan = 'free';
     if (exp) localStorage.setItem('hh_plan_expiry', exp.toISOString());
+    else localStorage.removeItem('hh_plan_expiry');
     window._ebookOwned = d.ebook === true;
     window._trialStartISO = d.trialStart && d.trialStart.toDate ? d.trialStart.toDate().toISOString() : null;
     currentPlan = plan;
@@ -650,10 +651,10 @@ const CONTENT = {
   ],
 
   modules: [
-    { id: 0, title: "Free Healing Starter Guide", emoji: "🎁", free: true,  desc: "9 proven tips across remedies, nutrition, haircare & mindset.", lessons: 9, file: "AA_9Tips_RecoveryGuide.pdf", bucket: "Freebies" },
+    { id: 0, title: "Free Healing Starter Guide", emoji: "🎁", free: true,  desc: "9 practical tips across remedies, nutrition, haircare & mindset.", lessons: 9, file: "AA_9Tips_RecoveryGuide.pdf", bucket: "Freebies" },
     { id: 1, title: "My Story + The Holistic Approach", emoji: "🌿", free: true,  desc: "The 5 factors that influence alopecia & why early awareness is your advantage.", lessons: 4, file: "M1 - Foundation of Alopecia.pdf", bucket: "M1 basic" },
     { id: 2, title: "Natural Home Remedies", emoji: "🍃", free: false, desc: "Rosemary oil, aloe vera, onion juice — exact recipes and timing.", lessons: 8, file: "M2 - Natural Home Remedies for Hair fall.pdf", bucket: "Modules" },
-    { id: 3, title: "Nutrition: The 95% Protein Fact", emoji: "🥗", free: false, desc: "Power foods, 7-day meal plans, supplements guide and what to avoid.", lessons: 6, file: "M3 - Nutrition for Hair Growth for Hair fall.pdf", bucket: "Modules" },
+    { id: 3, title: "Nutrition: Protein and Your Hair", emoji: "🥗", free: false, desc: "Power foods, 7-day meal plans, supplements guide and what to avoid.", lessons: 6, file: "M3 - Nutrition for Hair Growth for Hair fall.pdf", bucket: "Modules" },
     { id: 4, title: "Haircare Routines", emoji: "💆", free: false, desc: "5-min morning routine, overnight protection, and seasonal protocols.", lessons: 7, file: "M4 - Haircare Routines  for Hair fall.pdf", bucket: "Modules" },
     { id: 5, title: "Mental Health & Confidence", emoji: "💚", free: false, desc: "Stress-cortisol link, 3 self-compassion practices, resilience toolkit.", lessons: 6, file: "M5 - Mental Health & Confidence.pdf", bucket: "Modules" },
     { id: 6, title: "Checklists & Trackers", emoji: "📋", free: false, desc: "12 professional tracking templates — daily, weekly, monthly assessments.", lessons: 4, file: "M6 - Checklist and trackers for Alopecia.pdf", bucket: "Modules" },
@@ -1595,7 +1596,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
     <div class="hh-week" id="hh-week"></div>
     <div class="hh-ring-card">
       <div class="hh-ring"><svg width="92" height="92" viewBox="0 0 92 92"><circle cx="46" cy="46" r="38" fill="none" stroke="#eaf7ee" stroke-width="9"/><circle id="hh-ring-arc" cx="46" cy="46" r="38" fill="none" stroke="#258a42" stroke-width="9" stroke-linecap="round" stroke-dasharray="238.8" stroke-dashoffset="238.8" style="transition:stroke-dashoffset .8s ease"/></svg><div class="hh-ring-num"><span id="hh-ring-n">0</span><small>of 7 days</small></div></div>
-      <div><div class="hh-ring-t">Your weekly streak</div><div class="hh-ring-s">Log a little every day. Small, steady steps are what bring recovery.</div></div>
+      <div><div class="hh-ring-t">Your weekly streak</div><div class="hh-ring-s">Log a little every day. Small, steady steps build a lasting habit.</div></div>
     </div>
     <!-- WhatsApp banner -->
     <div id="wa-banner"></div>
@@ -1843,7 +1844,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
     <div id="routine-remedies" style="display:none">
       <div style="background:var(--sand);border-radius:var(--r-md);padding:14px;margin-bottom:12px;border:1px solid #ede8e0">
         <div style="font-size:13px;font-weight:500;color:var(--green-deep);margin-bottom:4px">Choose your remedy for today</div>
-        <div style="font-size:12px;color:var(--text-muted)">Pick 1–2 options that suit your schedule. Consistency over weeks is what creates regrowth.</div>
+        <div style="font-size:12px;color:var(--text-muted)">Pick 1–2 options that suit your schedule. Consistency over weeks is what builds the habit.</div>
       </div>
       <div id="remedies-checklist"></div>
     </div>
@@ -1856,7 +1857,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
     <!-- HAIR CARE TAB -->
     <div id="routine-haircare" style="display:none">
       <div style="background:var(--sand);border-radius:var(--r-md);padding:14px;margin-bottom:12px;border:1px solid #ede8e0">
-        <div style="font-size:12px;color:var(--text-muted)">Your daily scalp and hair care habits. Consistency with these small actions compounds into visible results over weeks.</div>
+        <div style="font-size:12px;color:var(--text-muted)">Your daily scalp and hair care habits. Consistency with these small actions helps you build a steady routine.</div>
       </div>
 
       <!-- Hair type selector -->
@@ -1940,8 +1941,8 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
         <div class="log-input-box"><div class="lib-label">😴 Sleep</div><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="number" id="input-sleep" min="0" max="24" step="0.5" placeholder="hrs" class="num-input" oninput="updateStatPreview()"/><span style="font-size:11px;color:var(--text-muted)">hours</span></div></div>
         <div class="log-input-box"><div class="lib-label">💧 Water</div><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="number" id="input-water" min="0" max="20" placeholder="No." class="num-input" oninput="updateStatPreview()"/><span style="font-size:11px;color:var(--text-muted)">glasses</span></div></div>
-        <div class="log-input-box"><div class="lib-label">🌱 Baby hairs</div><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="number" id="input-babyhairs" min="0" placeholder="count" class="num-input" oninput="updateStatPreview()"/><span style="font-size:11px;color:var(--text-muted)">hairs</span></div></div>
-        <div class="log-input-box"><div class="lib-label">🍂 Shed</div><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="number" id="input-shed" min="0" placeholder="count" class="num-input"/><span style="font-size:11px;color:var(--text-muted)">strands</span></div></div>
+        <div class="log-input-box"><div class="lib-label">🌱 Baby hairs</div><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="number" id="input-babyhairs" min="0" placeholder="0" class="num-input" oninput="updateStatPreview()"/><span style="font-size:11px;color:var(--text-muted)">hairs</span></div></div>
+        <div class="log-input-box"><div class="lib-label">🍂 Shed</div><div style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="number" id="input-shed" min="0" placeholder="0" class="num-input"/><span style="font-size:11px;color:var(--text-muted)">strands</span></div></div>
       </div>
       <div style="font-size:12px;font-weight:700;color:var(--text-soft);margin-bottom:8px;letter-spacing:0.3px">Scalp today?</div>
       <div style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:14px">
@@ -1980,7 +1981,7 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
   </div>
   <div class="page-hero" style="padding:24px 24px 20px">
     <h1>Learning Hub</h1>
-    <p>8 modules · M1 free · Built from 20 years of experience</p>
+    <p>8 modules · Starter guide free · Built from 20 years of experience</p>
   </div>
   <div class="learn-content" id="module-list"></div>
 </div>
@@ -2049,16 +2050,16 @@ textarea.log-notes::placeholder { color: var(--text-muted); }
         <div style="display:flex;gap:12px;align-items:flex-start"><div style="font-size:18px;width:24px">🌿</div><div style="font-size:13px;color:var(--text-mid);font-weight:400;line-height:1.65">Holistic approach: nutrition, scalp care, stress reduction, and mindset — together.</div></div>
         <div style="display:flex;gap:12px;align-items:flex-start"><div style="font-size:18px;width:24px">📊</div><div style="font-size:13px;color:var(--text-mid);font-weight:400;line-height:1.65">Daily logging builds a picture of what's working — patterns appear over weeks, not days.</div></div>
         <div style="display:flex;gap:12px;align-items:flex-start"><div style="font-size:18px;width:24px">💬</div><div style="font-size:13px;color:var(--text-mid);font-weight:400;line-height:1.65">AI companion draws from real, lived experience with alopecia — warm, evidence-based, personal.</div></div>
-        <div style="display:flex;gap:12px;align-items:flex-start"><div style="font-size:18px;width:24px">⏰</div><div style="font-size:13px;color:var(--text-mid);font-weight:400;line-height:1.65">Consistency over perfection. Small daily habits compound into visible results over months.</div></div>
+        <div style="display:flex;gap:12px;align-items:flex-start"><div style="font-size:18px;width:24px">⏰</div><div style="font-size:13px;color:var(--text-mid);font-weight:400;line-height:1.65">Consistency over perfection. Small daily habits add up to a lasting routine over months.</div></div>
       </div>
     </div>
 
     <!-- Menu items -->
     <div class="menu-list">
       <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('journal'),50)"><span class="menu-icon">✍️</span><div style="flex:1"><div class="menu-label">From Harshitha's Journal</div><div class="menu-sub">3 articles · gut health, nutrition & recovery</div></div><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('learn'),50)"><span class="menu-icon">📚</span><div style="flex:1"><div class="menu-label">Learning Modules</div><div class="menu-sub">8 modules · M1 free</div></div><span class="menu-arrow">›</span></div>
+      <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('learn'),50)"><span class="menu-icon">📚</span><div style="flex:1"><div class="menu-label">Learning Modules</div><div class="menu-sub">8 modules · Starter guide free</div></div><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)"><span class="menu-icon">⭐</span><div style="flex:1"><div class="menu-label">Upgrade Plan</div><div class="menu-sub" id="upgrade-sub">View Quarterly &amp; Annual plans</div></div><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="handleEbookOpen()"><span class="menu-icon">📖</span><div style="flex:1"><div class="menu-label">Complete Recovery Guide</div><div class="menu-sub" id="ebook-menu-sub">Included in Annual plan · Or own your copy </div></div><span class="menu-arrow">›</span></div>
+      <div class="menu-item" onclick="handleEbookOpen()"><span class="menu-icon">📖</span><div style="flex:1"><div class="menu-label">Complete Recovery Guide</div><div class="menu-sub" id="ebook-menu-sub">Included in Annual plan · or buy it once</div></div><span class="menu-arrow">›</span></div>
     </div>
 
     <div class="menu-list">
@@ -2699,7 +2700,7 @@ const BREATHWORK = [
   { icon: '🌬️', name: '4-7-8 Stress Reset', time: '3 min', desc: 'Inhale 4 counts — Hold 7 — Exhale 8. 4 cycles. Activates parasympathetic nervous system.', action: "show478Modal()" },
   { icon: '🧘', name: 'Body Scan (Guided)', time: '5 min', desc: 'Close eyes. Slowly scan from crown to toes, releasing tension as you go. Zero active effort.', action: "showBodyScanModal()" },
   { icon: '☯️', name: 'Alternate Nostril Breath', time: '3 min', desc: 'Close right nostril, inhale left — switch — exhale right. Balances left and right brain.', action: "showANBModal()" },
-  { icon: '🙏', name: 'Gratitude Moment', time: '1 min', desc: 'Name 3 things you are grateful for. Speak or write them. Proven cortisol reducer.', action: "showGratitudeModal()" },
+  { icon: '🙏', name: 'Gratitude Moment', time: '1 min', desc: 'Name 3 things you are grateful for. Speak or write them. A calming daily practice.', action: "showGratitudeModal()" },
 ];
 
 function renderHeal() {
@@ -2713,7 +2714,6 @@ function renderMassages() {
     <div class="technique-card">
       <div class="technique-num">${i+1}</div>
       <div class="technique-info"><div class="technique-name">${m.name}</div><div class="technique-desc">${m.desc}</div><div style="font-size:10px;color:var(--green-deep);margin-top:3px;font-weight:700;letter-spacing:0.3px">✦ ${m.benefit}</div></div>
-      <div class="demo-badge">5 sec</div>
     </div>`).join('');
 }
 
@@ -2973,7 +2973,7 @@ const REMEDIES_DATA = [
     steps:['Scoop fresh aloe gel — use within 2 hours.','Mix with castor oil and lavender oil.','Apply to scalp and patches.','Massage gently for 5 minutes.','Leave 30 minutes. Rinse with lukewarm water.'],
     frequency:'3 times per week', caution:'Use fresh aloe only — bottled versions lose active compounds.' },
   { id:'onion_juice', name:'Onion Juice Treatment', emoji:'🧅', tag:'3× per week', tagColor:'#E8962A',
-    why:'Rich in sulphur for keratin production. Studies show consistent use improves regrowth in alopecia areata.',
+    why:'Rich in sulphur for keratin production. Results vary; ask a doctor before relying on it.',
     ingredients:['1 medium onion','Cotton ball or fingertips'],
     steps:['Blend or grate onion and strain through cloth.','Apply juice to patches with cotton ball.','Leave 20–30 minutes (smell fades on drying).','Rinse thoroughly. Shampoo once.'],
     frequency:'3 times per week', caution:'Strong smell is temporary. Rinse immediately if burning occurs.' },
@@ -3416,7 +3416,7 @@ function renderPricing() {
         <div class="plan-price">${intl ? '$21' : '₹999'}</div>
         <div class="plan-period">/ 3 months</div>
       </div>
-      <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px">~${intl ? '$7/mo' : '₹333/mo'} · Renews every 90 days</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px">~${intl ? '$7/mo' : '₹333/mo'} · Renews every 3 months until cancelled</div>
       <div class="plan-divider"></div>
       <div style="display:flex;flex-direction:column;margin-bottom:18px">
         <div class="feature-item"><span class="fi-check">✓</span> All 8 modules — the full guide library</div>
@@ -3436,19 +3436,18 @@ function renderPricing() {
     <div class="plan-card featured">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
         <div class="plan-tag">ANNUAL · BEST VALUE</div>
-        <div style="background:var(--green-mid);color:var(--white);border-radius:99px;padding:2px 10px;font-size:10px;font-weight:700;letter-spacing:0.5px">SAVE 33%</div>
+        <div style="background:var(--green-mid);color:var(--white);border-radius:99px;padding:2px 10px;font-size:10px;font-weight:700;letter-spacing:0.5px">SAVE ${intl ? '6%' : '12%'}</div>
       </div>
       <div class="plan-name">Full Year Plan</div>
       <div style="display:flex;align-items:baseline;gap:6px;margin:8px 0 4px">
         <div class="plan-price">${intl ? '$79' : '₹3,499'}</div>
         <div class="plan-period">/ year</div>
       </div>
-      <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px">~${intl ? '$6.60/mo' : '₹292/mo'} · One payment · 365 days</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px">~${intl ? '$6.60/mo' : '₹292/mo'} · Renews every year until cancelled</div>
       <div class="plan-divider"></div>
       <div style="display:flex;flex-direction:column;margin-bottom:18px">
         <div class="feature-item"><span class="fi-check">✓</span> Everything in Seasonal Plan</div>
-        <div class="feature-item"><span class="fi-check">✓</span> Complete Recovery Guide (260 pages) <span style="color:var(--green-deep);font-size:10px;margin-left:4px">FREE</span></div>
-        <div class="feature-item"><span class="fi-check">✓</span> 1:1 Discovery call with our founder</div>
+        <div class="feature-item"><span class="fi-check">✓</span> Complete Recovery Guide (260 pages)</div>
         <div class="feature-item"><span class="fi-check">✓</span> All future features included</div>
         <div class="feature-item"><span class="fi-check">✓</span> Priority email support</div>
       </div>
@@ -3457,16 +3456,6 @@ function renderPricing() {
         : `<button onclick="startPayment('annual',${intl})" class="btn-gold">Choose Full Year Plan →</button>`}
     </div>
 
-    <!-- Testimonials -->
-    <div style="margin-top:8px">
-      <div class="section-label">What Members Say</div>
-      <div style="display:flex;flex-direction:column;gap:10px">
-        <div class="card"><div style="font-size:13px;color:var(--text-soft);font-style:italic;font-family:var(--font-serif);line-height:1.7;margin-bottom:6px">"Noticed less shedding by week 3. First time being consistent for months."</div><div style="font-size:11px;color:var(--green-mid);font-weight:700">Sarah M. · Toronto</div></div>
-        <div class="card"><div style="font-size:13px;color:var(--text-soft);font-style:italic;font-family:var(--font-serif);line-height:1.7;margin-bottom:6px">"New growth appeared in month 4. Real, lived experience made me trust this."</div><div style="font-size:11px;color:var(--green-mid);font-weight:700">Nimal P. · Colombo</div></div>
-      </div>
-    </div>
-
-    <div style="text-align:center;font-size:11px;color:var(--text-muted);padding:8px 0">Personal experience only — not medical advice · Results vary</div>
   `;
 }
 
@@ -3501,9 +3490,9 @@ function renderProfile() {
       const expiry = localStorage.getItem('hh_plan_expiry');
       const isQPlan = currentPlan === 'quarterly';
       const planTitle = isQPlan ? 'Quarterly Plan Active' : 'Annual Plan Active';
-      const planNote  = isQPlan ? 'All 8 modules unlocked · Upgrade to Annual for the Complete Recovery Guide & founder call' : 'All 8 modules unlocked · Complete Recovery Guide included';
+      const planNote  = isQPlan ? 'All 8 modules unlocked · Upgrade to Annual for the Complete Recovery Guide' : 'All 8 modules unlocked · Complete Recovery Guide included';
       const upgradeBtn = isQPlan ? `<button onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)" class="btn-outline" style="font-size:12px;padding:9px;margin-top:10px">Upgrade to Annual →</button>` : '';
-      planBlock.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="font-size:20px">✦</div><div><div style="font-size:15px;font-weight:700;color:var(--green-deep)">${planTitle}</div><div style="font-size:12px;color:var(--text-muted);font-weight:300;margin-top:2px">${planNote}</div>${expiry?`<div style="font-size:11px;color:var(--text-muted);margin-top:2px">Expires ${new Date(expiry).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</div>`:''}</div></div>${upgradeBtn}`;
+      planBlock.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="font-size:20px">✦</div><div><div style="font-size:15px;font-weight:700;color:var(--green-deep)">${planTitle}</div><div style="font-size:12px;color:var(--text-muted);font-weight:300;margin-top:2px">${planNote}</div>${expiry?`<div style="font-size:11px;color:var(--text-muted);margin-top:2px">Valid until ${new Date(expiry).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</div>`:''}</div></div>${upgradeBtn}`;
     } else if (isExpired) {
       planBlock.innerHTML = `<div style="font-size:13px;color:var(--text-soft);margin-bottom:10px;font-weight:300">Your free access has ended. Upgrade to continue your wellness journey.</div><button onclick="closeProfile();setTimeout(()=>goTo('pricing'),50)" class="btn-gold" style="font-size:13px;padding:12px">View Plans →</button>`;
     } else {
@@ -3527,7 +3516,7 @@ function renderProfile() {
 
   const ebookSub = document.getElementById('ebook-menu-sub');
   if (ebookSub) {
-    if (currentPlan === 'premium' || window._ebookOwned) ebookSub.textContent = 'Yours · Tap to open';
+    if (['premium','basic'].includes(currentPlan) || window._ebookOwned) ebookSub.textContent = 'Yours · Tap to open';
     else ebookSub.textContent = 'Included in Annual plan · or buy it once';
   }
 
@@ -3543,7 +3532,7 @@ function renderProfile() {
 
 function handleEbookOpen() {
   // Annual plan gets ebook included
-  if (currentPlan === 'premium' || window._ebookOwned) {
+  if (['premium','basic'].includes(currentPlan) || window._ebookOwned) {
     hhOpenFile('ebook');
     return;
   }
